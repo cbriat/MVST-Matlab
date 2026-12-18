@@ -5,13 +5,13 @@ function ex_stab_swsos_combined()
 %  are RECOMPUTED FROM SOURCE here (no stale PDFs are loaded):
 %    (a) first instance (Asw1,Asw2 of ex00_stability.m, section (d)): the exact
 %        lifted two-mode monodromy spectral radius over one switching cycle versus
-%        the dwell-time; the minimum dwell-time T* is returned by the mode-indexed
+%        the dwell-time; a sufficient dwell-time is obtained by mode-indexed
 %        matrix-SOS feasibility bisection (MVST_STAB_SOS_MODES) and cross-checked
 %        against the exact radius crossing of 1.
 %    (b) second instance (A1,A2 of ex_stab_switched_sos.m): the exact two-cycle
-%        monodromy spectral radius versus the dwell-time, with the minimum
+%        monodromy spectral radius versus the dwell-time, with the sufficient
 %        dwell-time Tbar* returned by the mode-indexed matrix-SOS feasibility
-%        bisection marked, where the exact radius crosses 1.
+%        bisection marked on the plot.
 %  Figure only: this script writes NO data macros.
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
@@ -28,13 +28,14 @@ Tds = linspace(0.02, 3.5, 160); rsw = zeros(size(Tds));   % exact radius curve
 for k = 1:numel(Tds)
     rsw(k) = max(abs(eig(expm(Tds(k)*Lsw2)*expm(Tds(k)*Lsw1))));
 end
-% minimum dwell-time T* by mode-indexed SOS feasibility bisection, cross-checked
+% Sufficient dwell-time by mode-indexed SOS feasibility bisection, cross-checked
 % by the exact radius crossing of 1.
 sfeasSw = @(Td) mvst_stab_sos_modes( ...
     struct('A0',cat(3,Asw1,Asw2)), struct('type','switched','Tbar',Td,'deg',4)).slack;
 TdCrit = sos_bisect(sfeasSw, 0.1, 3.5, 'feashi');
-TdCritExact = crossing(Tds, rsw, 1);
-fprintf('(a) first instance : T* SOS=%.4f  exact=%.4f  (rel. dev. %.2e)\n', ...
+% The two flows are transposes. Their common norm is exp(asinh(2*T)-T).
+TdCritExact = fzero(@(T) asinh(2*T)-T,[0.1 3.5]);
+fprintf('(a) first instance : SOS bound=%.4f  threshold=%.4f  (rel. dev. %.2e)\n', ...
     TdCrit, TdCritExact, abs(TdCrit-TdCritExact)/TdCritExact);
 
 % ===== panel (b): second instance, two-cycle monodromy + SOS min dwell =====
@@ -50,7 +51,7 @@ rad2 = arrayfun(@(T) mono_radius_sw(A1,A2,T), Tg2);
 radAt    = mono_radius_sw(A1,A2,Tstar);
 radBelow = mono_radius_sw(A1,A2,0.8*Tstar);
 radAbove = mono_radius_sw(A1,A2,1.2*Tstar);
-fprintf('(b) second instance: Tbar* SOS=%.4f  radAt=%.4f  radBelow=%.4f  radAbove=%.4f\n', ...
+fprintf('(b) second instance: SOS bound=%.4f  radAt=%.4f  radBelow=%.4f  radAbove=%.4f\n', ...
     Tstar, radAt, radBelow, radAbove);
 
 % ===== combined 2-row figure (native, readable) =====
@@ -63,9 +64,9 @@ yline(axa, 1, ':','LineWidth',1.2,'Color',[0.4 0.4 0.4]);
 xline(axa, TdCrit, '--','LineWidth',1.6,'Color',[0.5 0.5 0.5]);
 xlabel(axa,'dwell-time $T$','Interpreter','latex');
 ylabel(axa,'monodromy radius over one cycle','Interpreter','latex');
-title(axa,sprintf('(a) First instance, $T^\\star=%.3f$',TdCrit), ...
+title(axa,sprintf('(a) First instance, SOS bound %.3f',TdCrit), ...
     'Interpreter','latex','FontWeight','normal');
-lga = legend(axa, {'$\rho(T)$','$1$','$T^\star$'},'Interpreter','latex', ...
+lga = legend(axa, {'$\rho(T)$','$1$','SOS bound'},'Interpreter','latex', ...
     'Location','northeast'); set(lga,'Box','off');
 set(axa,'FontSize',11);
 
@@ -77,7 +78,7 @@ plot(axb, Tstar, radAt, 'o','MarkerSize',7,'MarkerFaceColor',gc.order(3,:), ...
      'MarkerEdgeColor','k','HandleVisibility','off');
 xlabel(axb,'dwell-time $\bar T$','Interpreter','latex');
 ylabel(axb,'two-cycle monodromy spectral radius','Interpreter','latex');
-title(axb,sprintf('(b) Second instance, $\\bar T^\\star=%.3f$',Tstar), ...
+title(axb,sprintf('(b) Second instance, SOS bound %.3f',Tstar), ...
     'Interpreter','latex','FontWeight','normal');
 set(axb,'FontSize',11);
 
@@ -122,17 +123,5 @@ switch mode
             if sfun(mid) > tol, hi = mid; else, lo = mid; end
         end
 end
-xc = 0.5*(lo+hi);
-end
-
-% =========================================================================
-function xc = crossing(x, y, level)
-%CROSSING  Last crossing of Y through LEVEL (linear interpolation).
-xc = NaN;
-for k = numel(x)-1:-1:1
-    if (y(k) - level)*(y(k+1) - level) <= 0
-        xc = x(k) + (level - y(k))*(x(k+1) - x(k))/(y(k+1) - y(k));
-        return
-    end
-end
+if strcmp(mode,'feashi'); xc = hi; else; xc = lo; end
 end

@@ -4,11 +4,9 @@
 
 ## Installation
 
-The toolbox is plain MATLAB source: there is nothing to compile. The solvers it
-needs (SOSTOOLS, SeDuMi, SDPT3, SOSNOSDP) ship with it, each as an
-unmodified upstream snapshot in its own subfolder of `thirdparty/`. Copy or
-clone the repository, start MATLAB in the `matlab/` directory, and run the
-setup helper once per session:
+Start MATLAB in the folder containing `mvst_setup.m`. The toolbox
+includes SOSTOOLS, SeDuMi, SDPT3 and SOSNOSDP in `thirdparty/`.
+Run the following command once per session.
 
 ```matlab
 mvst_setup
@@ -16,7 +14,7 @@ mvst_setup
 
 `mvst_setup` puts the following on the path:
 
-- the `+mvst` package parent (the `matlab/` folder itself);
+- the folder containing `+mvst`;
 - the engine layer `lib/`;
 - the plotting and export helpers `bookutil/` (figure style, PDF export);
 - the test battery `tests/`;
@@ -28,12 +26,12 @@ solver, for example:
 
 ```
 MVST companion library added to the path.
-  root : .../matlab
-  lib  : .../matlab/lib
-  sostools : added from .../matlab/thirdparty/sostools
-  sedumi   : added from .../matlab/thirdparty/sedumi
-  sdpt3    : added from .../matlab/thirdparty/sdpt3
-  sosnosdp : added from .../matlab/thirdparty/sosnosdp
+  root : .../MVST-Matlab
+  lib  : .../MVST-Matlab/lib
+  sostools : added from .../MVST-Matlab/thirdparty/sostools
+  sedumi   : added from .../MVST-Matlab/thirdparty/sedumi
+  sdpt3    : added from .../MVST-Matlab/thirdparty/sdpt3
+  sosnosdp : added from .../MVST-Matlab/thirdparty/sosnosdp
 ```
 
 Options:
@@ -52,18 +50,19 @@ The bundled folders are independent and replaceable:
   `already on the path, bundled copy not added` and leaves the bundled copy out.
 - A subfolder of `thirdparty/` can be deleted or replaced by a newer upstream
   snapshot; a missing subfolder is skipped silently.
-- The components, versions, and licenses are listed in `THIRD-PARTY.md` and
+- See the versions and licenses in `THIRD-PARTY.md` and
   `thirdparty/VERSIONS.md`.
 
 ### Compiling the SDP solvers once
 
-SeDuMi runs from its MATLAB source, but fast solving needs its platform MEX
-files, and SDPT3 ships without any compiled MEX file. Run these once, from the
+SeDuMi and SDPT3 require platform-specific MEX files. The repository
+excludes these files. Run each installation command once in the
 solver's own folder:
 
 ```matlab
 cd thirdparty/sedumi; install_sedumi
 cd ../sdpt3;          install_sdpt3
+cd ../..
 ```
 
 The doctor prints a hint (`SDPT3 found but does not solve: run install_sdpt3
@@ -125,7 +124,7 @@ options struct:
 
 | `solver` | Backend | Needs |
 |---|---|---|
-| `'sedumi'` (default) | SeDuMi | bundled; run `install_sedumi` once for speed |
+| `'sedumi'` (default) | SeDuMi | bundled; run `install_sedumi` before first use |
 | `'sdpt3'` | SDPT3 | bundled; run `install_sdpt3` once |
 | `'mosek'` | MOSEK | your own MOSEK installation |
 | `'nosdp'` | SOSNOSDP | bundled; no SDP solver at all |
@@ -176,36 +175,19 @@ One entry point runs every unit-test suite and prints a PASS / FAIL / SKIPPED
 summary:
 
 ```matlab
-cd tests; run_all_tests
+mvst_setup('examples',true); run_all_tests
 ```
 
 or from the shell:
 
 ```
-matlab -batch "cd tests; run_all_tests"
+matlab -batch "mvst_setup('examples',true); run_all_tests"
 ```
 
-Tests that need a solver which is not on the path are not failures: they are
-reported as `SKIPPED` lines and counted separately. The exit code is nonzero
-only if a test truly fails. Without `mvst_setup` (library only) the battery
-therefore reports many skipped tests and no failure; after `mvst_setup` the
-solver-dependent tests run. A full run takes a few minutes; the tail of the
-report looks like:
-
-```
----------------------------- summary ----------------------------
-  suite                           pass   fail   status
-  -------------------------------------------------------------
-  tperf                              8      0   PASS
-  tpos                              14      0   PASS
-  tstability                        13      0   PASS
-  tsystem                           31      0   PASS
-  ...
-  -------------------------------------------------------------
-  TOTAL: <passed> passed, 0 failed, <skipped> skipped
------------------------------------------------------------------
-  ALL GREEN.
-```
+A failed test gives a nonzero exit code. Check the list of skipped tests.
+Some comparisons require YALMIP or reference data from the book. A solver
+that is on the path but lacks its MEX files can cause a failure. Run
+`mvst.solvercheck` before the full suite.
 
 The suites are auto-discovered `matlab.unittest` classes, so a new `t*.m`
 `TestCase` is picked up without editing the harness. Individual suites run with

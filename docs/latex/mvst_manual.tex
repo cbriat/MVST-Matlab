@@ -23,7 +23,7 @@
 }
 
 % inline code: content is pre-escaped by the converter
-\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\code}[1]{{\fontencoding{T1}\ttfamily #1}}
 
 % amsmath-only replacement for mathtools' psmallmatrix
 \newenvironment{psmallmatrix}%
@@ -61,7 +61,7 @@
        \large Companion MATLAB Toolbox for\\
        \emph{Linear Hermitian Matrix-Valued Dynamical Systems}}
 \author{Corentin Briat}
-\date{October 2026}
+\date{December 2026}
 
 % pandoc support macros
 \usepackage{calc}
@@ -70,7 +70,9 @@
 \providecommand{\pandocbounded}[1]{#1}
 \providecommand{\real}[1]{#1}
 \begin{document}
+\hypersetup{pageanchor=false}
 \maketitle
+\hypersetup{pageanchor=true}
 \tableofcontents
 
 \chapter*{Preface}
@@ -80,8 +82,7 @@
 The Matrix-Valued Systems Toolbox (MVST) is the companion MATLAB toolbox for the monograph \textbf{\emph{Linear Hermitian
 Matrix-Valued Dynamical Systems}} by Corentin Briat. It is a reusable solver
 library for the analysis and synthesis of linear matrix-valued (impulsive and
-stochastic) dynamical systems, and it reproduces every numerical example and
-figure of the book.
+stochastic) dynamical systems. The examples illustrate selected results of the book.
 
 This manual is written in author order: it starts from installation, then
 building a system, then walks through the analysis and synthesis problems in
@@ -90,9 +91,8 @@ optimal control, steering, dissipativity, games, synthesis, positive systems,
 further performance measures), and closes with a full API
 reference.
 
-Every code snippet in this manual has been run in MATLAB (R2025a) and is shown
-with its actual output. No numbers are invented. (Solver diagnostics are
-suppressed in the displayed outputs.)
+The examples use MATLAB R2025a. See the README for the limitations of
+this release candidate, in particular for games, gains and optimal control.
 
 \hypertarget{what-the-toolbox-is}{%
 \section*{What the toolbox is}\label{what-the-toolbox-is}}
@@ -100,13 +100,12 @@ suppressed in the displayed outputs.)
 
 The toolbox handles five system classes: the continuous-time diffusion, the
 Markov-jump linear system (MJLS), the sampled-data / impulsive system, the
-Poissonian-jump diffusion, and the dwell-time switched system. For each class
-it provides:
+Poissonian-jump diffusion, and the dwell-time switched system. The available methods depend on the class.
 
 \begin{itemize}
 \tightlist
 \item
-  \textbf{exact} engines (closed-form, Riccati, or spectral): stability,
+  Closed-form, Riccati and spectral methods: stability,
   stabilization, L2-gain, games, optimal control over three horizons,
   covariance steering, and further performance measures;
 \item
@@ -157,10 +156,10 @@ equations and margin conventions, opens \protect\hyperlink{chap:02-systems}{Syst
 Chapter & File & Topic & Book chapter \\
 \midrule
 \endhead
-01 & \protect\hyperlink{chap:01-getting-started}{Getting started} & one-step install (bundled solvers), \code{mvst\_setup}, the six-row solver doctor, the \code{nosdp} option, tests & (front matter) \\
+01 & \protect\hyperlink{chap:01-getting-started}{Getting started} & installation and solver requirements, \code{mvst\_setup}, the six-row solver doctor, the \code{nosdp} option, tests & (front matter) \\
 02 & \protect\hyperlink{chap:02-systems}{Systems} & building models: the \code{mvst.System} factories, options, error ids & Hermitian Spaces, Cones, and Matrix-Valued Systems \\
 03 & \protect\hyperlink{chap:03-stability}{Stability} & exact analysis and dwell-time SOS & Stability \\
-04 & \protect\hyperlink{chap:04-stabilization}{Stabilization} & exact synthesis and SOS synthesis & Stabilization \\
+04 & \protect\hyperlink{chap:04-stabilization}{Stabilization} & Riccati and SOS synthesis & Stabilization \\
 05 & \protect\hyperlink{chap:05-optimal-control}{Optimal control} & finite / infinite / average horizons and the SOS layer & Linear-Cost Optimal Control \\
 06 & \protect\hyperlink{chap:06-steering}{Steering} & finite-time covariance steering & Steering \\
 07 & \protect\hyperlink{chap:07-dissipativity}{Dissipativity} & L2-gain, passivity, dissipativity SOS & Dissipativity \\
@@ -168,7 +167,7 @@ Chapter & File & Topic & Book chapter \\
 09 & \protect\hyperlink{chap:09-dissipative-synthesis}{Dissipative synthesis} & dissipative state-feedback SOS & Dissipativity-Based Synthesis \\
 10 & \protect\hyperlink{chap:10-positive-systems}{Positive systems} & the copositive-LP family & Linear Positive Systems \\
 11 & \protect\hyperlink{chap:11-performance}{Further performance measures} & H2, energy-to-peak, peak, peak-to-peak, dwell-time tubes & Further Performance Measures \\
-13 & \protect\hyperlink{chap:13-api-reference}{API reference} & every public function with its help summary & (all) \\
+12 & \protect\hyperlink{chap:13-api-reference}{API reference} & every public function with its help summary & (all) \\
 \bottomrule
 \end{longtable}
 
@@ -184,22 +183,11 @@ Chapter & File & Topic & Book chapter \\
   underlying \code{mvst\_*} engines are named where they matter and fully listed in
   the \protect\hyperlink{chap:13-api-reference}{API reference}.
 \item
-  \textbf{Exact versus SOS.} "Exact" means a closed-form / Riccati / spectral engine
-  that needs only base MATLAB. "SOS" means a sum-of-squares relaxation that
-  requires SOSTOOLS and an SDP backend (see \protect\hyperlink{chap:01-getting-started}{Getting started}).
-  Where both exist, the manual shows the SOS value next to the exact one.
+  The SOS routines require SOSTOOLS and a solver. See the installation
+  instructions for the available solvers and the \code{nosdp} option.
 \item
-  \textbf{Result structs.} Every analysis or synthesis routine returns a struct with
-  documented fields; the manual reads the field that answers the question
-  (\code{.stable}, \code{.gamma}, \code{.gammastar}, \code{.cost}, \code{.feas}, and so on).
-\item
-  \textbf{Solver diagnostics elided.} SOSTOOLS and SeDuMi print per-solve
-  diagnostics. In this manual those lines are suppressed so only the result is
-  shown; when you run the snippet yourself you will additionally see the solver
-  chatter.
-\item
-  No em-dashes are used anywhere in this manual (commas, colons, and
-  parentheses instead), matching the book's own convention.
+  The examples omit most solver diagnostics. Inspect the solver status
+  before using a gain or a certificate.
 \end{itemize}
 
 
@@ -209,11 +197,9 @@ Chapter & File & Topic & Book chapter \\
 \hypertarget{installation}{%
 \section{Installation}\label{installation}}
 
-The toolbox is plain MATLAB source: there is nothing to compile. The solvers it
-needs (SOSTOOLS, SeDuMi, SDPT3, SOSNOSDP) ship with it, each as an
-unmodified upstream snapshot in its own subfolder of \code{thirdparty/}. Copy or
-clone the repository, start MATLAB in the \code{matlab/} directory, and run the
-setup helper once per session:
+Start MATLAB in the folder containing \code{mvst\_setup.m}. The toolbox
+includes SOSTOOLS, SeDuMi, SDPT3 and SOSNOSDP in \code{thirdparty/}.
+Run the following command once per session.
 
 \begin{lstlisting}[style=matlabstyle]
 mvst_setup
@@ -224,7 +210,7 @@ mvst_setup
 \begin{itemize}
 \tightlist
 \item
-  the \code{+mvst} package parent (the \code{matlab/} folder itself);
+  the folder containing \code{+mvst};
 \item
   the engine layer \code{lib/};
 \item
@@ -241,12 +227,12 @@ solver, for example:
 
 \begin{lstlisting}[style=outputstyle]
 MVST companion library added to the path.
-  root : .../matlab
-  lib  : .../matlab/lib
-  sostools : added from .../matlab/thirdparty/sostools
-  sedumi   : added from .../matlab/thirdparty/sedumi
-  sdpt3    : added from .../matlab/thirdparty/sdpt3
-  sosnosdp : added from .../matlab/thirdparty/sosnosdp
+  root : .../MVST-Matlab
+  lib  : .../MVST-Matlab/lib
+  sostools : added from .../MVST-Matlab/thirdparty/sostools
+  sedumi   : added from .../MVST-Matlab/thirdparty/sedumi
+  sdpt3    : added from .../MVST-Matlab/thirdparty/sdpt3
+  sosnosdp : added from .../MVST-Matlab/thirdparty/sosnosdp
 \end{lstlisting}
 
 Options:
@@ -277,20 +263,21 @@ The bundled folders are independent and replaceable:
   A subfolder of \code{thirdparty/} can be deleted or replaced by a newer upstream
   snapshot; a missing subfolder is skipped silently.
 \item
-  The components, versions, and licenses are listed in \code{THIRD-PARTY.md} and
+  See the versions and licenses in \code{THIRD-PARTY.md} and
   \code{thirdparty/VERSIONS.md}.
 \end{itemize}
 
 \hypertarget{compiling-the-sdp-solvers-once}{%
 \subsection{Compiling the SDP solvers once}\label{compiling-the-sdp-solvers-once}}
 
-SeDuMi runs from its MATLAB source, but fast solving needs its platform MEX
-files, and SDPT3 ships without any compiled MEX file. Run these once, from the
+SeDuMi and SDPT3 require platform-specific MEX files. The repository
+excludes these files. Run each installation command once in the
 solver's own folder:
 
 \begin{lstlisting}[style=matlabstyle]
 cd thirdparty/sedumi; install_sedumi
 cd ../sdpt3;          install_sdpt3
+cd ../..
 \end{lstlisting}
 
 The doctor prints a hint (\code{SDPT3 found but does not solve: run install\_sdpt3 once}) whenever a solver is found but fails its probe. The exact engines never
@@ -363,7 +350,7 @@ options struct:
 \code{solver} & Backend & Needs \\
 \midrule
 \endhead
-\code{'sedumi'} (default) & SeDuMi & bundled; run \code{install\_sedumi} once for speed \\
+\code{'sedumi'} (default) & SeDuMi & bundled; run \code{install\_sedumi} before first use \\
 \code{'sdpt3'} & SDPT3 & bundled; run \code{install\_sdpt3} once \\
 \code{'mosek'} & MOSEK & your own MOSEK installation \\
 \code{'nosdp'} & SOSNOSDP & bundled; no SDP solver at all \\
@@ -419,36 +406,19 @@ One entry point runs every unit-test suite and prints a PASS / FAIL / SKIPPED
 summary:
 
 \begin{lstlisting}[style=matlabstyle]
-cd tests; run_all_tests
+mvst_setup('examples',true); run_all_tests
 \end{lstlisting}
 
 or from the shell:
 
 \begin{lstlisting}[style=outputstyle]
-matlab -batch "cd tests; run_all_tests"
+matlab -batch "mvst_setup('examples',true); run_all_tests"
 \end{lstlisting}
 
-Tests that need a solver which is not on the path are not failures: they are
-reported as \code{SKIPPED} lines and counted separately. The exit code is nonzero
-only if a test truly fails. Without \code{mvst\_setup} (library only) the battery
-therefore reports many skipped tests and no failure; after \code{mvst\_setup} the
-solver-dependent tests run. A full run takes a few minutes; the tail of the
-report looks like:
-
-\begin{lstlisting}[style=outputstyle]
----------------------------- summary ----------------------------
-  suite                           pass   fail   status
-  -------------------------------------------------------------
-  tperf                              8      0   PASS
-  tpos                              14      0   PASS
-  tstability                        13      0   PASS
-  tsystem                           31      0   PASS
-  ...
-  -------------------------------------------------------------
-  TOTAL: <passed> passed, 0 failed, <skipped> skipped
------------------------------------------------------------------
-  ALL GREEN.
-\end{lstlisting}
+A failed test gives a nonzero exit code. Check the list of skipped tests.
+Some comparisons require YALMIP or reference data from the book. A solver
+that is on the path but lacks its MEX files can cause a failure. Run
+\code{mvst.solvercheck} before the full suite.
 
 The suites are auto-discovered \code{matlab.unittest} classes, so a new \code{t*.m}
 \code{TestCase} is picked up without editing the harness. Individual suites run with
@@ -470,8 +440,8 @@ the factories, options, and the legacy-struct bridge, and closes with a worked
 end-to-end example that checks a covariance model against a Monte-Carlo
 simulation.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-1}{%
+\section{Mathematical setting}\label{mathematical-setting-1}}
 
 \hypertarget{the-state-is-a-hermitian-matrix}{%
 \subsection{The state is a Hermitian matrix}\label{the-state-is-a-hermitian-matrix}}
@@ -916,8 +886,8 @@ the margin conventions the toolbox reports), documents the exact and SOS
 engines, and closes with an end-to-end stability-versus-dwell-time case study whose
 critical dwell-time is confirmed against a closed-form value.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-2}{%
+\section{Mathematical setting}\label{mathematical-setting-2}}
 
 \hypertarget{what-is-being-stabilized}{%
 \subsection{What is being stabilized}\label{what-is-being-stabilized}}
@@ -1002,25 +972,28 @@ stability reduces to a spectral condition:
 \[\varrho(\mathcal{J})=\max\{|\lambda|:\lambda\in\lambda(\widetilde M_{\mathcal{J}})\}<1\iff\log\varrho(\mathcal{J})<0.\]
 
 \hypertarget{monodromy-operators-for-dwell-classes}{%
-\subsection{Monodromy operators for dwell classes}\label{monodromy-operators-for-dwell-classes}}
+\subsection{Monodromy operators for dwell-time classes}\label{monodromy-operators-for-dwell-classes}}
 
-A dwell-time or periodic system alternates a jump-free flow of length \(\theta\)
-with a reset. The pre-jump samples \(\zeta_k=X(t_k^{-})\) obey the discrete
-recursion \(\zeta_{k+1}=\Psi_\theta(\zeta_k)\) with the \textbf{monodromy operator}
+Let \(\mathcal{U}(\theta,0)\) denote the flow between two scheduled resets.
+For post-jump samples, the transition over an interval of length \(\theta\) is
 
-\[\Psi_\theta=\mathcal{U}(\theta,0)\circ\mathcal{J},\]
+\[
+X(t_{k+1}^+) = \mathcal{J}(\mathcal{U}(\theta,0)X(t_k^+)),
+\qquad \mathcal{J}(X) = \sum_l J_l X J_l^* .
+\]
 
-where \(\mathcal{U}(\theta,0)\) is the flow over one interval. For constant data the
-reduced monodromy matrix is the explicit product
+Each slice of \code{J} contributes one term. For a spontaneous jump
+with matrix \(J_f\) and rate \(\lambda\), add the following term to the flow generator.
 
-\[\widetilde M_{\mathcal{J}} e^{\widetilde M_{\mathcal{F}}\theta},\]
+\[
+\lambda(J_f X J_f^* - X).
+\]
 
-and stability is decided by its spectral radius. The order of the two factors is
-immaterial to the verdict: \(\widetilde M_{\mathcal{J}}e^{\widetilde M_{\mathcal{F}}\theta}\)
-and \(e^{\widetilde M_{\mathcal{F}}\theta}\widetilde M_{\mathcal{J}}\) share the
-same spectrum (as \(AB\) and \(BA\) always do), so either product may be formed. This
-is the matrix \code{mvst\_stability} forms for the dwell-time classes; crossing \(\varrho=1\)
-(log radius zero) marks the \textbf{critical dwell-time}.
+For constant data and a fixed period, \code{mvst\_stability} tests the spectral
+radius of the product of the reset matrix in the lifted coordinates and
+the exponential of the lifted flow generator. For pre-jump samples the
+two factors occur in reverse order. The products have the same spectrum.
+The order matters when testing an inequality with a fixed vector.
 
 \hypertarget{dwell-time-notions}{%
 \subsection{Dwell-time notions}\label{dwell-time-notions}}
@@ -1270,7 +1243,13 @@ feas=1  slack=5.000e-01
 
 \code{res.feas} is the feasibility flag and \code{res.slack} the certificate slack (a
 positive value here confirms a strictly feasible storage certificate). The
-product-cone variant \code{mvst\_stab\_sos\_modes} handles multi-mode switched systems.
+product-cone variant \code{mvst\_stab\_sos\_modes} handles switched systems.
+For a minimum dwell-time \(\bar T\), the timer stops at \(\bar T\).
+The flow inequality then holds with zero timer derivative, including
+the diffusion terms and the prescribed decay rate. The function
+\code{res.Pfun} for each mode evaluates the certificate at \(\bar T\) for all later times.
+Feasibility gives a sufficient dwell-time. An exact threshold for a
+periodic signal need not coincide with this bound.
 
 This routine requires SOSTOOLS and an SDP backend (see
 \protect\hyperlink{chap:01-getting-started}{Getting started}). The exact \code{S.stability} needs only
@@ -1345,8 +1324,8 @@ convexified change of variables behind the dwell-time synthesis), documents both
 engines, and closes with an end-to-end case study that designs, certifies, and
 interprets a family of feedbacks up to the mean-square stabilizability limit.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-3}{%
+\section{Mathematical setting}\label{mathematical-setting-3}}
 
 \hypertarget{state-feedback-structure}{%
 \subsection{State-feedback structure}\label{state-feedback-structure}}
@@ -1480,7 +1459,27 @@ closed-loop stable=1
 \code{res.K} is the gain (a matrix for single-mode classes, a cell of gains for the
 multi-mode classes), \code{res.P} the Riccati solution \(P\), \code{res.closedloop} the
 autonomous closed-loop struct fed to the check, and \code{res.check} the stability
-result on it (its \code{.margin} is the certified second-moment abscissa).
+result. For sampled-data systems, the reset and the control update are
+
+\[
+x(t_k^+) = Jx(t_k^-),\qquad u(t_k^+) = Kx(t_k^-).
+\]
+
+Let \(P\) denote the value matrix immediately after a sample, partitioned
+according to the state and the held input. When \(P_{uu}\) is positive
+definite, the gain and the state block immediately before a sample are
+
+\[
+K=-P_{uu}^{-1}P_{ux}J,\qquad
+P_{xx}^- = J^*(P_{xx}-P_{xu}P_{uu}^{-1}P_{ux})J.
+\]
+
+The direct call to \code{mvst\_igre\_periodic\_sd} accepts \code{opts.J} and \code{opts.S}
+for the state reset and the cross weight. Their defaults are the identity
+and zero, respectively. With \code{S.stabilize()} the two matrices come from
+the model. Check \code{res.info.converged} for convergence of the iteration.
+The field \code{res.check.stable} reports the separate stability test on the
+augmented system. Its margin is the logarithm of the spectral radius.
 
 \hypertarget{markov-jump-system}{%
 \subsection{Markov-jump system}\label{markov-jump-system}}
@@ -1497,9 +1496,8 @@ fprintf('closed-loop stable=%d\n', r.check.stable);
 closed-loop stable=1
 \end{lstlisting}
 
-The discrete-time (\code{dt}, \code{dtmjls}) and the dwell-time-constrained impulsive
-designs are handled by the SOS engine below, which \code{S.stabilize} deliberately
-does not duplicate.
+For impulsive systems the SOS program uses the specified scheduled
+and spontaneous jumps. The result includes the feasibility flag \code{res.feas}.
 
 \hypertarget{case-study-the-mean-square-stabilizability-limit}{%
 \section{Case study: the mean-square stabilizability limit}\label{case-study-the-mean-square-stabilizability-limit}}
@@ -1634,8 +1632,8 @@ program. It corresponds to the book chapter \textbf{Linear-Cost Optimal Control}
 the companion monograph. The section below states the problem in full so that
 the chapter is self-contained; no access to the book is assumed.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-4}{%
+\section{Mathematical setting}\label{mathematical-setting-4}}
 
 \textbf{The system.} The object of study is a linear Hermitian matrix-valued system.
 The concrete case is a controlled diffusion whose state \code{x(t)} in \code{C\^{}n} and
@@ -1646,10 +1644,10 @@ control \code{u(t)} in \code{C\^{}m} evolve as
   + \sum_{l} (A_l x + B_l u)\,\mathrm{d}W_l ,
 \]
 
-with independent scalar Brownian increments \code{dW\_l}; spontaneous (Poisson) jumps
-\code{x\^{}+ = J\_r x + B\_\{J,r\} u} firing at rate \code{lambda\_r} may be added. The toolbox
-carries \code{A}, \code{B} (drift and control input), the multiplicative-noise channels
-\code{A\_l}, \code{B\_l} (\code{Ac}, \code{Bc}), and the jump data (\code{Jf}, \code{lamf}, \code{BJf}).
+with independent scalar Brownian increments. The Riccati solvers
+accept Poisson state resets \(x^+=J_r x\) at rates \(\lambda_r\) through
+\code{Jf} and \code{lamf}. For these solvers \(B_{J,r}=0\) in the expressions below.
+A control acting at the jump requires a separate minimization.
 
 \textbf{Why matrices.} All second-order information is carried by the joint
 second-moment matrix
@@ -1699,11 +1697,11 @@ J_\infty = \int_{0}^{\infty} \langle Z, X(t)\rangle\,\mathrm{d}t ,
      = \sum_{i} \pi_i^{\mathrm{ss}} \langle P_i, W_i\rangle ,
 \]
 
-where \code{W\_i} is the additive process-noise intensity of mode \code{i} and
-\code{pi\^{}ss} is the stationary distribution of the switching Markov chain (for a
-single mode the sum is one term \code{\textless{}P,W\textgreater{}}). The average-cost problem is the right
-one under persistent excitation: \code{J\_infty} is then infinite, but \code{rho} is
-finite.
+where \(W_i\) is the additive noise covariance in mode \(i\) and
+\(\pi^{\mathrm{ss}}\) is the limiting distribution for the specified
+initial law. Each closed class contributes its stationary law weighted
+by the probability of entering that class. For two absorbing modes the
+limiting distribution is the initial distribution.
 
 \textbf{The impulsive generalized Riccati equation (I-GRE).} Optimality is certified
 by a dual variable \code{P = P\^{}*} in \code{C\^{}\{n x n\}}, using the Hermitian-part operator
@@ -1742,11 +1740,20 @@ K^{\star} = -(\mathcal{C}_Z)_3^{-1} (\mathcal{C}_Z)_2^{*} ,
 J^{\star} = \langle P, X_0\rangle = \operatorname{tr}(P X_0) ,
 \]
 
-with \code{X\_0 = X\_1(0)} the initial second moment. The singular case
-(\code{(C\_Z)\_3} rank-deficient, free or singular inputs) is handled by the
-pseudoinverse form; the book develops it, and the SOS layer certifies it
-without inverting anything. \textbf{Standing assumptions:} \code{(A,B)} stabilizable and
-\code{(A, Q\^{}\{1/2\})} detectable for the infinite-horizon problem, \code{Q \textgreater{}= 0}, \code{R \textgreater{} 0}.
+with \code{X\_0 = X\_1(0)} the initial second moment. The Riccati solvers require a positive definite input block at
+each evaluation. They reject a singular or indefinite block. A stationary
+point alone need not minimize the cost. The finite-horizon solver returns
+a cost only after reaching the initial time.
+
+For the infinite horizon the solver seeks a stabilizing solution. It
+checks the algebraic equation and the spectrum of the closed-loop
+second-moment generator, including mode transitions and Poisson resets.
+Failure to verify a solution raises an error. This outcome alone does
+not prove that the optimal cost is infinite. Without detectability the
+unrestricted minimum can differ from the minimum over stabilizing
+controls. For example, for \(\dot x=x+u\) and running cost \(u^2\), zero
+control has zero cost, whereas the stabilizing Riccati solution is
+\(P=2\) and gives \(u=-2x\).
 
 \textbf{What the solver returns.} Each engine returns the dual \code{P} (the I-GRE
 solution), the gain \code{K\^{}star}, and the cost: \code{.cost = \textless{}P,X0\textgreater{}} for the finite and
@@ -1765,7 +1772,7 @@ Three methods price the three horizons of the chapter:
   \code{S.ocfinite(T)}: the finite-horizon differential I-GRE on \code{[0,T]} integrated
   backward from \code{P(T) = Z\_T}, via \code{mvst\_solve\_finite};
 \item
-  \code{S.ocinfinite()}: the infinite-horizon (algebraic, coupled) I-GRE, via
+  \code{S.ocinfinite()}: the algebraic I-GRE, via
   \code{mvst\_solve\_infinite};
 \item
   \code{S.ocaverage()}: the long-term average cost rate \code{rho}, via
@@ -1797,8 +1804,8 @@ strictly less cost than the infinite one, and closes the gap as \code{T} grows.
 \hypertarget{average-cost}{%
 \subsection{Average cost}\label{average-cost}}
 
-The long-term average cost rate \code{rho} weights the stationary running cost by the
-noise intensity \code{W}:
+The method \code{S.ocaverage} uses the additive noise covariance \code{W}.
+The finite and infinite total costs refer to the system without this forcing.
 
 \begin{lstlisting}[style=matlabstyle]
 S = mvst.System.ct([-1 0;0 -2], [1;1], 'Q', eye(2), 'R', 1, 'W', eye(2));
@@ -1809,18 +1816,16 @@ fprintf('average rho = %.6f\n', S.ocaverage().rho);
 average rho = 0.661064
 \end{lstlisting}
 
-\code{S.ocaverage} returns the infinite-horizon solution plus the extra field
-\code{rho}. Result structs additionally carry the optimal gain \code{K} and the Riccati
-solution \code{P} (both \code{1 x M} cells, one entry per mode).
+The result contains the limiting probabilities \code{piss}, the expected
+average cost rate \code{rho} and the mode-dependent matrices \code{P} and \code{K}.
+If several closed classes are accessible, the rate along one trajectory
+can depend on the class reached.
 
 \hypertarget{worked-case-study-horizon-convergence-and-the-closed-loop}{%
 \section{Worked case study: horizon convergence and the closed loop}\label{worked-case-study-horizon-convergence-and-the-closed-loop}}
 
-This end-to-end example prices a single non-normal mode over a sweep of
-horizons, confirms the monotone convergence to the infinite-horizon value,
-extracts the optimal gain, verifies that it stabilizes the closed loop, and
-cross-checks the whole solution against the exact algebraic Riccati engine
-\code{mvst\_care\_ct}. Every number below is produced by the run.
+The following example compares the finite-horizon and infinite-horizon
+costs and evaluates the eigenvalues of the closed-loop matrix.
 
 \begin{lstlisting}[style=matlabstyle]
 S = mvst.System.ct([-1 0.2; 0 -2], [1;0.5], ...
@@ -1829,7 +1834,7 @@ for T = [0.5 1 2 5 10]
     fprintf('T=%5.1f  cost=%.6f\n', T, S.ocfinite(T).cost);
 end
 ri = S.ocinfinite();
-fprintf('infinite cost = %.6f  (iters=%d, residual=%.2e)\n', ...
+fprintf('infinite cost = %.6f  (iters=%d, error=%.2e)\n', ...
         ri.cost, ri.iters, ri.residual);
 fprintf('average rho    = %.6f\n', S.ocaverage().rho);
 K = ri.K{1};
@@ -1848,7 +1853,7 @@ T=  1.0  cost=0.650952
 T=  2.0  cost=0.693441
 T=  5.0  cost=0.697055
 T= 10.0  cost=0.697057
-infinite cost = 0.697057  (iters=2, residual=1.53e-11)
+infinite cost = 0.697057  (iters=1, error=2.34e-12)
 average rho    = 0.209117
 optimal gain K = [-0.2286 -0.071784]
 eig(A)   = [-2;-1]
@@ -1856,16 +1861,11 @@ eig(Acl) = [-2.0173;-1.2472]
 ||K-Kcare|| = 0.0e+00   ||P-Pcare|| = 0.0e+00
 \end{lstlisting}
 
-Interpretation of the run: the finite-horizon cost climbs monotonically from 0.523734 at
-\code{T = 0.5} and settles at 0.697057 by \code{T = 10}, matching the infinite-horizon
-value to six digits (the algebraic solve itself needs only two Gauss-Seidel
-iterations to a residual of 1.5e-11). The average-cost rate \code{rho = 0.209117} is
-the noise-weighted stationary running cost, a different quantity from the
-transient cost. The optimal gain shifts both eigenvalues left (from \code{-1, -2} to
-\code{-1.25, -2.02}), so the closed loop is stable. Finally the Riccati solution \code{P}
-and the gain \code{K} recovered from the infinite-horizon engine agree with the
-exact algebraic Riccati solver to machine precision, so the horizon result and
-the closed-form result are the same object.
+The finite-horizon cost increases from 0.523734 to 0.697057.
+At ten time units the cost agrees with the infinite-horizon value to
+six decimal places. The eigenvalues of the closed-loop matrix are
+approximately \(-1.25\) and \(-2.02\). The last line compares the object
+method with a direct call to the same algebraic solver.
 
 \hypertarget{sos-layer-mvst_oc_sos}{%
 \section{\texorpdfstring{SOS layer: \code{mvst\_oc\_sos}}{SOS layer: mvst\_oc\_sos}}\label{sos-layer-mvst_oc_sos}}
@@ -1887,7 +1887,7 @@ stabilizing solution \code{P\^{}star}, from which the gain is recovered as
 \code{K\^{}star = -(C\_Z)\_3\^{}\{-1\}(C\_Z)\_2\^{}*}. The routine returns a primal cost, a dual
 (moment) cost, and the recovered \code{P} and \code{K}. The multiplicative-noise and
 Poisson terms enter \code{P} linearly, so the program stays affine. The example
-below builds a thin mode, solves the exact algebraic Riccati with
+below builds a thin mode, solves the algebraic Riccati equation with
 \code{mvst\_care\_ct}, then the SOS dual, and compares:
 
 \begin{lstlisting}[style=matlabstyle]
@@ -1901,13 +1901,12 @@ fprintf('||P_sos-P_ric||=%.2e  ||K_sos-K_ric||=%.2e\n', ...
 
 \begin{lstlisting}[style=outputstyle]
 SOS cost primal=0.661064  dual=0.661064
-||P_sos-P_ric||=4.79e-10  ||K_sos-K_ric||=5.32e-10
+||P_sos-P_ric||=4.80e-10  ||K_sos-K_ric||=5.33e-10
 \end{lstlisting}
 
 The SOS primal and dual costs coincide (0.661064) and match the
 infinite-horizon value above, and the recovered \code{P} and \code{K} agree with the
-Riccati solution to about 1e-10. The gap between the two is the SOS relaxation
-gap at this certificate degree, negligible here. The multi-mode / dwell-time
+Riccati solution to within \(10^{-9}\) in Frobenius norm. The multi-mode / dwell-time
 variant is \code{mvst\_oc\_sos\_modes}, which handles the periodic, minimum, and range
 dwell-time regimes by a timer-dependent certificate. The SOS layer requires
 SOSTOOLS and an SDP backend; the Riccati horizons need only base MATLAB.
@@ -1952,8 +1951,8 @@ second-moment covariance to a prescribed target over a horizon. It corresponds
 to the book chapter \textbf{Steering} of the companion monograph. The section below
 states the problem in full so the chapter is self-contained.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-5}{%
+\section{Mathematical setting}\label{mathematical-setting-5}}
 
 \textbf{The problem.} Take the controlled diffusion of the previous chapter,
 
@@ -1988,40 +1987,25 @@ Lyapunov (Riccati-type) flow
 \qquad \Sigma(0) = \Sigma_0 .
 \]
 
-\textbf{Reachability.} The classical controllability Gramian below is only the
-noiseless, vector-state \textbf{intuition}: the true reachability object here is
-operator-valued (the reachable set of the matrix covariance flow), not a single
-Gramian matrix. As a special-case guide, for the noiseless controllable model
-the reachable set is governed by the controllability Gramian
+\textbf{Reachability.} Controllability of the pair \code{(A,B)} alone does not imply
+that every target covariance is reachable. For instance, in the absence
+of additive forcing, the zero initial covariance remains zero under every
+bounded linear state feedback.
 
-\[
-W_c(T) = \int_0^T e^{A t} B B^{*} e^{A^{*} t}\,\mathrm{d}t \succ 0 .
-\]
-
-When \code{(A,B)} is controllable, \code{W\_c(T) \textgreater{} 0} for every \code{T \textgreater{} 0} and a large family
-of targets \code{Sigma\_f} is reachable; targets that are "too small" relative to the
-process noise, or that ask for contraction faster than the input authority
-allows, sit outside the feasible set and no exact steering law exists. Because
-the underlying object is operator-valued, reachability is in practice confirmed by
-\textbf{convergence of the solver} rather than by forming \code{W\_c(T)} explicitly.
-
-\textbf{The feedback construction.} Steering is solved as a two-point boundary-value
-problem. It minimizes the control energy \(\int_0^T u^{*} R u\,\mathrm{d}t\)
-subject to the boundary covariances, so \code{R = R\^{}* \textgreater{} 0} is the \textbf{control weight}
-of that underlying minimum-energy cost. A symmetric terminal multiplier \code{M} seeds
-the \textbf{backward} generalized Riccati equation
+\textbf{The feedback construction.} For zero state and cross weights, we minimize
+the expected control energy subject to the two covariance constraints.
+For a symmetric multiplier \code{M}, the backward Riccati equation is
 
 \[
 -\dot P = \operatorname{He}(A^{*}P) + \sum_l A_l^{*} P A_l
-   - \big(P B + \textstyle\sum_l A_l^{*}P B_l\big) \Theta^{-1} 
+   - \big(P B + \textstyle\sum_l A_l^{*}P B_l\big) \Theta^{-1}
      \big(P B + \textstyle\sum_l A_l^{*}P B_l\big)^{*} ,
 \qquad P(T) = M ,
 \]
 
-with the \textbf{noise-weighted} control term
-\(\Theta = R + \sum_l B_l^{*} P B_l\): the engine \code{mvst\_ric\_ct} inverts exactly
-this \(\Theta\), not the bare \code{R}, so that the input-multiplicative channels raise
-the effective control weight. The equation produces the time-varying gain
+where the input block must be positive definite. The terminal multiplier
+may be indefinite. Hence, positive definiteness of \code{R} alone does not
+suffice. The corresponding gain is given by
 
 \[
 K(t) = -\Theta^{-1}\big(B^{*}P(t) + \textstyle\sum_l B_l^{*}P(t)A_l\big) ,
@@ -2029,9 +2013,9 @@ K(t) = -\Theta^{-1}\big(B^{*}P(t) + \textstyle\sum_l B_l^{*}P(t)A_l\big) ,
 \Theta = R + \textstyle\sum_l B_l^{*}P(t)B_l .
 \]
 
-The state term is displayed here in its \textbf{minimum-energy specialization} (no
-state penalty); the engine reads the mode's cost \code{md.Q} and adds it to the state
-block when present.
+For general weights, add \(Q\) to the right-hand side of the Riccati
+equation and \(S\) to \(PB+\sum_l A_l^*PB_l\). Add \(S^*\) to the corresponding
+factor in the gain.
 
 The gain is then propagated \textbf{forward} through the closed-loop Lyapunov flow
 above to obtain \code{Sigma(T; M)}. The steering law is the multiplier \code{M} at which
@@ -2041,11 +2025,10 @@ the terminal covariance hits the target:
 \Phi(M) := \Sigma(T; M) - \Sigma_f = 0 .
 \]
 
-This root-finding map \code{M -\textgreater{} Sigma(T; M)} is the forward-backward (FB) structure;
-its Jacobian is dense and the map is nonlinear, so the toolbox solves
-\code{Phi(M) = 0} by a \textbf{damped Newton iteration}. \textbf{Standing assumptions:} \code{(A,B)}
-controllable (or stabilizable with \code{Sigma\_f} in the reachable set), \code{Sigma\_0}
-and \code{Sigma\_f} Hermitian positive semidefinite, \code{R \textgreater{} 0}.
+The solver uses a damped Newton iteration. The gap is the Euclidean norm
+of the upper triangular entries of the terminal covariance error, including
+the diagonal. The initial and target covariances must be real, symmetric
+and positive semidefinite. The equations exclude additive forcing.
 
 \hypertarget{s.steer}{%
 \section{\texorpdfstring{\code{S.steer}}{S.steer}}\label{s.steer}}
@@ -2069,7 +2052,7 @@ fprintf('Sigma(T) =\n'); disp(r.Sigma(:,:,end));
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-iters=8  final gap=2.218e-08  class=ct
+iters=7  final gap=1.975e-11  class=ct
 Sigma(0) =
      1     0
      0     1
@@ -2078,7 +2061,7 @@ Sigma(T) =
          0    0.5000
 \end{lstlisting}
 
-Newton converges in 8 iterations to a terminal gap of about 2e-8, and the final
+Newton converges in 7 iterations to a terminal gap of about 2e-11, and the final
 covariance is the requested \code{0.5 I}.
 
 Result fields: \code{res.M} (optimal terminal multiplier), \code{res.t} and \code{res.Sigma}
@@ -2095,10 +2078,7 @@ to an \textbf{anisotropic, correlated} target and inspects the whole covariance 
 The target has off-diagonal correlation and eigenvalues \code{0.19} and \code{0.51}, so
 the two principal axes must contract by different amounts.
 
-The default Newton seed \code{M0 = 0} is isotropic and can stall on a hard,
-anisotropic target (the trial step drives the backward Riccati into finite
-escape and the line search stalls); a seed in the solution basin restores
-convergence, so \code{OPTS.M0} is set here.
+Here we take the initial multiplier equal to \code{-0.5*eye(2)}.
 
 \begin{lstlisting}[style=matlabstyle]
 S  = mvst.System.ct([-0.5 1; 0 -0.5], eye(2), 'X0', eye(2));
@@ -2112,22 +2092,18 @@ fprintf('||Sigma(T) - Xf|| = %.3e\n', norm(r.Sigma(:,:,end)-Xf,'fro'));
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-iters=13  final gap=9.182e-08  class=ct
+iters=13  final gap=5.802e-11  class=ct
 Sigma(0) eig = [1 1]
 Sigma(T) eig = [0.1919 0.5081]
 Sigma(T) =
     0.4000    0.1500
     0.1500    0.3000
-||Sigma(T) - Xf|| = 1.179e-07
+||Sigma(T) - Xf|| = 6.277e-11
 \end{lstlisting}
 
-Interpretation of the run: the covariance starts isotropic (both eigenvalues \code{1}), and by
-\code{t = T} it has been shaped into the requested correlated target, with the two
-principal axes now at \code{0.19} and \code{0.51}. The terminal covariance reproduces
-\code{Xf} to a Frobenius error of 1.2e-7, and the damped Newton needs 13 iterations
-(more than the isotropic case, as expected for the harder off-diagonal target).
-The full trajectory \code{r.Sigma} is available for plotting; the companion helpers
-below draw it.
+The eigenvalues of the covariance change from 1 and 1 to approximately
+0.19 and 0.51. The Frobenius norm counts both off-diagonal entries,
+whereas the Newton iteration counts each symmetric pair once.
 
 \hypertarget{other-classes-and-hard-targets}{%
 \section{Other classes and hard targets}\label{other-classes-and-hard-targets}}
@@ -2141,10 +2117,8 @@ when a drift is a function handle. Pass options through the fourth argument:
 \item
   \code{OPTS.X0}: initial covariance (required for \code{switched}, \code{sd}, \code{poisson});
 \item
-  \code{OPTS.M0}: initial Newton multiplier. As the worked example shows, for hard
-  targets the default \code{M0 = 0} can leave the damped Newton stranded at a large
-  terminal gap; an \code{M0} in the solution basin restores quadratic convergence.
-  The sampled-data and Poissonian-jump steering examples set it for this reason;
+  \code{OPTS.M0} sets the initial Newton multiplier. The default is zero.
+  An estimate near the solution can improve convergence.
 \item
   \code{OPTS.tol} (default 1e-7) and \code{OPTS.maxit} (default 60).
 \end{itemize}
@@ -2156,6 +2130,55 @@ individual covariance entries against time. Steering uses only base MATLAB (no
 SDP backend).
 
 
+For switched systems, the modes occur in the specified order, cyclically,
+with the same dwell-time \code{Td}. The solver restarts both integrations at
+each interior switch. For a common reset matrix \(J\), one has
+
+\[
+\Sigma(t_k^+) = J\Sigma(t_k^-)J^*, \qquad P(t_k^-) = J^*P(t_k^+)J.
+\]
+
+There is no reset at the terminal time. For Markov jump systems, the
+initial covariance of mode \(i\) is weighted by its probability \code{pi0(i)}.
+The terminal constraint applies to the sum over all modes. For Poisson
+jumps, each channel contributes its rate times the difference between
+the covariance after and before the jump.
+
+\section{Sampled-data steering}
+
+The input is zero until the first sample. The solver updates it at the
+strictly interior sampling instants. The terminal constraint applies to the
+state covariance, so the terminal matrix for the augmented state is
+\code{blkdiag(M,zeros(m))}. The calculation excludes additive forcing.
+
+For example, consider the scalar integrator with unit sampling period, unit
+input weight and zero state weight. The only update occurs at time 1.
+
+\begin{lstlisting}[style=matlabstyle]
+S = mvst.System.sampled(0,1,1,1);
+r = S.steer(0.25,2,struct('X0',1));
+disp([r.M, r.K{1}, r.pivots(1)])
+\end{lstlisting}
+
+The result is approximately \code{[1, -0.5, 2]}. Both gains -0.5 and -1.5 give
+the requested terminal covariance since \((1+K)^2=0.25\). Their costs are
+0.25 and 2.25, respectively. The second gain corresponds to \(M=-3\), for
+which the coefficient \(1+M\) of the squared input is negative.
+
+In general, let \(P_{uu}\) denote the input block of the backward Riccati
+solution just after a sample. The solver requires this block to be positive
+definite at every sample. It uses a Cholesky factorization to compute the
+gain. The vector \code{r.pivots} gives the smallest eigenvalue of each block in
+chronological order. Singular blocks are outside the scope of this solver.
+
+The search rejects a trial multiplier if a block fails this test or an
+integration stops early. If a nonzero initial multiplier fails, the solver
+issues \code{mvst:steer:restart} and tries zero. If no admissible starting point
+is found or the final gap fails the tolerance test, the call raises an error.
+Failure of this numerical search does not establish that the target is
+unreachable.
+
+
 \hypertarget{chap:07-dissipativity}{%
 \chapter{Dissipativity}\label{chap:07-dissipativity}}
 
@@ -2164,8 +2187,8 @@ program. It corresponds to the book chapter \textbf{Dissipativity} of the compan
 monograph. The section below states the framework in full so the chapter is
 self-contained.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-6}{%
+\section{Mathematical setting}\label{mathematical-setting-6}}
 
 \textbf{The system with a port.} Add a disturbance input \code{w} and a performance
 output \code{z} to the matrix-valued system:
@@ -2301,10 +2324,9 @@ above with \code{gamma} either fixed (\code{mode = 'feas'}) or minimized
 strict indices \code{nu} and \code{rho} available as fields.
 
 \hypertarget{exact-l2-gain-s.l2gain}{%
-\section{\texorpdfstring{Exact L2-gain: \code{S.l2gain}}{Exact L2-gain: S.l2gain}}\label{exact-l2-gain-s.l2gain}}
+\section{\texorpdfstring{L2-gain: \code{S.l2gain}}{L2-gain: S.l2gain}}\label{exact-l2-gain-s.l2gain}}
 
-\code{S.l2gain} computes the (mean-square) \code{L2}-gain by routing to the exact
-per-class backend, integrating the bounded-real Riccati rather than relaxing it.
+\code{S.l2gain} selects the gain calculation according to the system class.
 Supply the disturbance input \code{Bw} and output \code{C} through the factory:
 
 \begin{lstlisting}[style=matlabstyle]
@@ -2318,8 +2340,12 @@ L2 gain = 1.000001  method=ct
 
 \code{res.gamma} is the gain and \code{res.method} the resolved class. The class is
 inferred from the data (Poisson jump data, sampling period, generator, or
-dwell-time), or forced with \code{OPTS.class}. The backends are
-\code{mvst\_l2gain\_ct}, \code{\_ct\_mjls}, \code{\_ct\_dwell}, \code{\_ct\_poisson}, and \code{\_sd\_hybrid}.
+dwell-time), or forced with \code{OPTS.class}. For the Poisson case,
+\code{Ac} and \code{Dwc} use the same Brownian channel order. Missing trailing
+matrices are zero. In particular, \code{Dwc} may be specified alone.
+The shooting method tests a finite interval of length \code{res.info.Thoriz}
+(default 60). A finite-horizon estimate need not be an upper bound on
+the infinite-horizon gain.
 
 \hypertarget{passivity-by-frequency-sweep-mvst_passivity_ct}{%
 \section{\texorpdfstring{Passivity by frequency sweep: \code{mvst\_passivity\_ct}}{Passivity by frequency sweep: mvst\_passivity\_ct}}\label{passivity-by-frequency-sweep-mvst_passivity_ct}}
@@ -2369,16 +2395,19 @@ A = [-3 0;0 -3]; Bw=[0;1]; C=[0.5 1]; Dw=0.5;
 r = mvst_diss_sos(struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw), ...
                   struct('type','l2gain'), struct('type','arbitrary'), 'gamma');
 gR = mvst_l2gain_ct_mjls({A},Bw,{C},Dw,0);
-fprintf('SOS-dual gamma=%.6f  exact Riccati gamma=%.6f  |diff|=%.2e\n', ...
+fprintf('SOS-dual gamma=%.6f  Riccati gamma=%.6f  |diff|=%.2e\n', ...
         r.gamma, gR, abs(r.gamma-gR));
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-SOS-dual gamma=0.833334  exact Riccati gamma=0.833986  |diff|=6.52e-04
+SOS-dual gamma=0.833334  Riccati gamma=0.833986  |diff|=6.52e-04
 \end{lstlisting}
 
-The SOS dual (0.833334) matches the exact Riccati gain (0.833986) to about
-6e-4, the residual being the SOS relaxation gap at this certificate degree.
+The transfer function is \(1/2+1/(s+3)\), so the exact gain is \(5/6\).
+The SOS value is 0.833334. The one-mode Riccati calculation gives
+0.833986. It uses a finite integration horizon and a numerical bisection.
+The difference between the computed values does not measure the
+conservatism of the SOS condition.
 
 \hypertarget{passivity-supply}{%
 \subsection{Passivity supply}\label{passivity-supply}}
@@ -2401,14 +2430,16 @@ This routine requires SOSTOOLS and an SDP backend; \code{S.l2gain} and
 \code{mvst\_passivity\_ct} need only base MATLAB.
 
 \hypertarget{worked-case-study-compute-an-l2-gain-exactly-then-certify-it-by-sos}{%
-\section{Worked case study: compute an L2 gain exactly, then certify it by SOS}\label{worked-case-study-compute-an-l2-gain-exactly-then-certify-it-by-sos}}
+\section{Worked case study: compare three L2-gain calculations}\label{worked-case-study-compute-an-l2-gain-exactly-then-certify-it-by-sos}}
 
-This end-to-end example takes a single non-normal CT system, computes its
-\code{L2}-gain three independent ways, and confirms they agree: the exact
-bounded-real Riccati engine (\code{S.l2gain}), the SOS dissipativity dual
-(\code{mvst\_diss\_sos}), and a direct frequency sweep of the transfer function
-\code{|C(jw I - A)\^{}\{-1\}Bw + Dw|}. Agreement across all three is the practical check
-that the certificate is real.
+For a deterministic continuous-time system with a Hurwitz drift matrix,
+\code{S.l2gain} uses bisection and a Hamiltonian eigenvalue test. The frequency
+and the input and output matrices are scaled before the test. The solver
+returns an accepted upper endpoint. It raises an error if none of the
+60 trials for an initial upper endpoint succeeds. Bisection stops at an
+absolute width of \(10^{-4}\) or when no further subdivision is possible.
+The example compares this calculation with a sum-of-squares program
+and a frequency sweep.
 
 \begin{lstlisting}[style=matlabstyle]
 A = [-2 1; 0 -3]; Bw = [1;1]; C = [1 0]; Dw = 0;
@@ -2418,24 +2449,22 @@ sos = mvst_diss_sos(struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw), ...
                     struct('type','l2gain'), struct('type','arbitrary'), 'gamma');
 w = logspace(-2,2,20000); G = zeros(size(w));
 for k = 1:numel(w); G(k) = abs(C*((1i*w(k)*eye(2)-A)\Bw) + Dw); end
-fprintf('exact Riccati gamma = %.6f  (method=%s)\n', ex.gamma, ex.method);
+fprintf('Hamiltonian gamma = %.6f  (method=%s)\n', ex.gamma, ex.method);
 fprintf('SOS-dual     gamma = %.6f  (|diff|=%.2e)\n', sos.gamma, abs(ex.gamma-sos.gamma));
 fprintf('freq-sweep  Hinf   = %.6f\n', max(G));
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-exact Riccati gamma = 0.666687  (method=ct)
+Hamiltonian gamma = 0.666687  (method=ct)
 SOS-dual     gamma = 0.666667  (|diff|=2.05e-05)
 freq-sweep  Hinf   = 0.666657
 \end{lstlisting}
 
-Interpretation of the run: the exact bounded-real Riccati gain is 0.666687, the SOS dual
-returns 0.666667 (within 2e-5, the relaxation gap), and the brute-force peak of
-the frequency response is 0.666657. Three methods that never touch each other's
-code agree to five digits, so the reported \code{L2}-gain is trustworthy. In a design
-loop one would use \code{S.l2gain} for the fast exact value and \code{mvst\_diss\_sos} when
-a dwell-time-constrained or multiplicative-noise system takes the exact backend
-out of reach.
+The transfer function is \((s+4)/((s+2)(s+3))\). Its impulse response
+is nonnegative, so its gain is the value \(2/3\) at zero frequency.
+The Hamiltonian calculation gives 0.666687 and the SOS program gives
+0.666667. The frequency grid starts at 0.01 and omits zero. This
+explains the slightly smaller value of 0.666657.
 
 For linear positive systems, dissipativity with a general linear supply is
 handled by the copositive-LP routine \code{mvst\_pos\_supply} (see
@@ -2516,7 +2545,7 @@ the passivity supply with indices \code{(nu,rho)} is \code{Q = -rho I}, \code{S 
 \subsection{\texorpdfstring{\code{mvst\_hinfnorm}: H-infinity norm with a uniform result}{mvst\_hinfnorm: H-infinity norm with a uniform result}}\label{mvst_hinfnorm-h-infinity-norm-with-a-uniform-result}}
 
 \code{res = mvst\_hinfnorm(sys, opts)} returns the H-infinity norm (mean-square
-L2-gain) through the class-routed exact backends of \code{mvst\_l2gain}, in one
+L2-gain) through the class-specific routines of \code{mvst\_l2gain}, in one
 uniform struct: \code{res.gamma}, \code{res.certificate} (a storage struct \code{.S}, \code{.gamma},
 \code{.residual} where available, \code{[]} otherwise), \code{res.class}, \code{res.method} (the
 backend that produced the number), and \code{res.diagnostics} (including \code{.exact},
@@ -2543,6 +2572,11 @@ method used (\code{res.method}). The default for continuous-time LTI systems is 
 exact imaginary-axis test of the positive-real Hamiltonian; noise, mean-square,
 and dwell-time classes route to the SOS programs. The object method is
 \code{S.passivity()}.
+
+In discrete time, the Hamiltonian and SOS methods both convert the
+storage to the original coordinates. When \code{res.certificate} is nonempty,
+the matrix \code{res.certificate.S} has been checked numerically in the
+discrete-time dissipation inequality at \code{res.certificate.nu}.
 
 \begin{lstlisting}[style=matlabstyle]
 r = mvst_passivity(struct('A0',[0 1;-1 -1],'Bw',[0;1],'C',[1 0],'Dw',0.5));
@@ -2582,14 +2616,14 @@ recursion horizon grows (see \code{help mvst\_l2gain\_dt\_mjls}).
 \hypertarget{chap:08-games}{%
 \chapter{Games}\label{chap:08-games}}
 
-This chapter covers the state-feedback zero-sum \code{H\_infinity} game: the exact
-critical level of \code{mvst\_game\_gamma} (method \code{S.gamegamma}) and the SOS
+This chapter covers the state-feedback zero-sum \code{H\_infinity} game and the numerical
+level returned by \code{mvst\_game\_gamma} (method \code{S.gamegamma}) and the SOS
 relaxation of \code{mvst\_game\_sos}. It corresponds to the book chapter \textbf{Differential
 Games} of the companion monograph. The section below states the game in full so
 the chapter is self-contained.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-7}{%
+\section{Mathematical setting}\label{mathematical-setting-7}}
 
 \textbf{The two-player system.} The state \code{x} is driven by a \textbf{minimizing} control
 \code{u} (mu channels) and a \textbf{maximizing} disturbance \code{w} (mw channels):
@@ -2655,26 +2689,21 @@ K_u = -R_u^{-1} B_u^{*} P \quad (\text{optimal control}),
 K_w = \tfrac{1}{\gamma^2} B_w^{*} P \quad (\text{worst-case disturbance}).
 \]
 
-\textbf{The bounded-real interpretation of \code{H\_infinity}.} As \code{gamma} decreases toward a
-critical level \code{gamma*}, the \code{+ (1/gamma\^{}2)} term grows and the stabilizing
-solution of the game GRE ceases to exist. That critical level is exactly the
-closed-loop bounded-real (\code{H\_infinity}) level: the smallest disturbance
-attenuation the controller can guarantee. For \code{gamma \textgreater{} gamma*} the game GRE has
-a stabilizing \code{P \textgreater{}= 0} (the controller wins); for \code{gamma \textless{} gamma*} it does not.
-The toolbox finds \code{gamma*} by \textbf{bisecting} on \code{gamma}, at each trial testing
-whether the game GRE (or its SOS certificate) is solvable. \textbf{Standing
-assumptions:} \code{(A,B\_u)} stabilizable, \code{Q \textgreater{}= 0}, \code{R\_u \textgreater{} 0}.
+For the deterministic continuous-time game, assume that \((A,B_u)\) is
+stabilizable, \((Q^{1/2},A)\) is detectable, \(Q\geq0\) and \(R_u>0\).
+The infimum of the achievable attenuation levels is denoted by
+\(\gamma^\star\). For \(\gamma>\gamma^\star\), the stabilizing solution
+of the game Riccati equation yields a state-feedback gain. The solver
+tests successive values of \(\gamma\) by bisection.
 
 \hypertarget{the-bounded-real-interpretation-in-the-toolbox}{%
 \section{The bounded-real interpretation, in the toolbox}\label{the-bounded-real-interpretation-in-the-toolbox}}
 
-The critical level \code{gamma*} is what \code{S.gamegamma} returns. A feasibility solve
-at a fixed \code{gamma} (\code{mode = 'feas'}) certifies the bounded-real property at that
-level: feasible above \code{gamma*}, infeasible below it. The worked example below
-shows exactly this crossover.
+A feasible sum-of-squares certificate gives a sufficient level.
+A failed numerical test alone does not establish infeasibility.
 
 \hypertarget{exact-level-s.gamegamma}{%
-\section{\texorpdfstring{Exact level: \code{S.gamegamma}}{Exact level: S.gamegamma}}\label{exact-level-s.gamegamma}}
+\section{\texorpdfstring{Critical level: \code{S.gamegamma}}{Critical level: S.gamegamma}}\label{exact-level-s.gamegamma}}
 
 \code{S.gamegamma} computes \code{gamma*} by gamma-bisection over the game Riccati of the
 resolved class. Supply the state weight \code{Q}, control weight \code{R}, control input
@@ -2687,13 +2716,24 @@ fprintf('gamma* = %.6f  method=%s\n', r.gammastar, r.method);
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-gamma* = 1.293481  method=ct
+gamma* = 1.293272  method=ct
 \end{lstlisting}
 
-\code{res.gammastar} is the critical level, \code{res.P} the settled dual(s), and
-\code{res.method} the resolved class. The backends are \code{mvst\_game\_gamma\_ct},
-\code{\_ct\_mjls}, \code{\_ct\_dwell}, and \code{\_ct\_poisson}; the sampled-data game shares the
-\code{ct} backend (use \code{OPTS.class = 'ct'}).
+For constant continuous-time data, \code{res.P} solves the algebraic
+game Riccati equation at \code{res.gammastar} to numerical tolerance.
+The fields \code{equationError} and \code{thetaMin} of \code{res.info} give the
+relative equation error and the smallest eigenvalue of the disturbance
+block. The fields \code{controlAbscissa} and \code{saddleAbscissa} must both be
+negative. The upper endpoint is a numerically accepted level. A
+rejected trial at \code{res.info.lo} need not be infeasible.
+
+For a function handle \code{A}, the calculation concerns the finite horizon
+\code{Tlong}. The coupled Markov jump and Poisson shooting methods also use
+finite horizons. With a sampling period \code{Tbar} or \code{Tp}, the control
+is held between samples. The sampled-data method requires a constant
+plant, an identity state reset, zero cross weight, no state or control
+diffusion and at most one disturbance diffusion channel. It returns
+the pre-sample value matrix \code{res.P} and the gain \code{res.info.Ku}.
 
 \hypertarget{sos-relaxation-mvst_game_sos}{%
 \section{\texorpdfstring{SOS relaxation: \code{mvst\_game\_sos}}{SOS relaxation: mvst\_game\_sos}}\label{sos-relaxation-mvst_game_sos}}
@@ -2709,37 +2749,34 @@ sufficient convex relaxation from the classical bounded-real change of
 variables. For the separated continuous-time LTI game (zero cross term) the
 relaxation is \textbf{exact} and reproduces the true \code{gamma*}; for the
 timer-dependent / dwell-time certificates it returns a certified \textbf{upper bound}
-that tightens as the certificate degree grows. The exact per-class solvers above
-always return the exact \code{gamma*}.
+for the chosen certificate degree.
 
 The example below solves the same system by the arbitrary-dwell-time SOS program and
-compares to the exact level:
+compares the result with the algebraic calculation.
 
 \begin{lstlisting}[style=matlabstyle]
 Ag=[0 1;-1 -0.5]; Bu=[0;1]; Bw=[1;0]; Q=eye(2); Ru=1;
 rg = mvst_game_sos(struct('A0',Ag,'Bu',Bu,'Bw',Bw), ...
                    struct('Q',Q,'Ru',Ru), struct('type','arbitrary'), 'gamma');
 ex = mvst_game_gamma(struct('A',Ag,'Bu',Bu,'Bw',Bw,'Q',Q,'Ru',Ru));
-fprintf('SOS gamma=%.6f  exact gamma*=%.6f\n', rg.gamma, ex.gammastar);
+fprintf('SOS gamma=%.6f  Riccati gamma*=%.6f\n', rg.gamma, ex.gammastar);
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-SOS gamma=1.293300  exact gamma*=1.293481
+SOS gamma=1.293300  Riccati gamma*=1.293272
 \end{lstlisting}
 
-The SOS value (1.293300) matches the exact level (1.293481) to about 2e-4, as
-expected for this separated game. The \code{dwell} struct extends to \code{'discrete'},
+The SOS value (1.293300) and the Riccati value (1.293272) differ by about 0.000028. The \code{dwell} struct extends to \code{'discrete'},
 \code{'periodic'}, \code{'minimum'}, and \code{'range'}, and the system may carry
 state-multiplicative and Poisson jump data. This routine requires SOSTOOLS and
-an SDP backend; \code{S.gamegamma} needs only base MATLAB.
+an SDP backend. For the example above, \code{S.gamegamma} needs only base MATLAB.
 
 \hypertarget{worked-case-study-the-critical-level-and-the-bounded-real-crossover}{%
 \section{Worked case study: the critical level and the bounded-real crossover}\label{worked-case-study-the-critical-level-and-the-bounded-real-crossover}}
 
-This end-to-end example takes an undamped-plus-feedback oscillator, computes the
-critical level exactly, extracts both saddle gains from the settled game GRE
-solution, and then demonstrates the bounded-real interpretation directly: a feasibility
-solve \textbf{below} \code{gamma*} fails and one \textbf{above} \code{gamma*} succeeds.
+For the following oscillator we compute both feedback gains at the
+accepted level. We then test the SOS conditions at 90 and 110 percent
+of this level.
 
 \begin{lstlisting}[style=matlabstyle]
 A = [0 1; -2 -1]; Bu = [0;1]; Bw = [1;0]; Q = eye(2); Ru = 1;
@@ -2750,7 +2787,7 @@ sos = mvst_game_sos(struct('A0',A,'Bu',Bu,'Bw',Bw), ...
 P  = ex.P;
 Ku = -Ru\(Bu'*P);           % optimal control gain
 Kw = (1/ex.gammastar^2)*(Bw'*P);  % worst-case disturbance gain
-fprintf('exact gamma* = %.6f   SOS gamma = %.6f   |diff| = %.2e\n', ...
+fprintf('Riccati gamma* = %.6f   SOS gamma = %.6f   |diff| = %.2e\n', ...
         ex.gammastar, sos.gamma, abs(ex.gammastar-sos.gamma));
 fprintf('Ku = %s\nKw = %s\n', mat2str(Ku,5), mat2str(Kw,5));
 for g = [0.9 1.1]*ex.gammastar
@@ -2761,22 +2798,16 @@ end
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-exact gamma* = 1.331323   SOS gamma = 1.336055   |diff| = 4.73e-03
-Ku = [-2.7763 -2.4252]
-Kw = [3.2336 1.5664]
-  gamma=1.1982 (=0.90*gamma*)  feas=0
-  gamma=1.4645 (=1.10*gamma*)  feas=1
+Riccati gamma* = 1.336044   SOS gamma = 1.336055   |diff| = 1.05e-05
+Ku = [-10.545 -8.2404]
+Kw = [9.2393 5.9075]
+  gamma=1.2024 (=0.90*gamma*)  feas=0
+  gamma=1.4696 (=1.10*gamma*)  feas=1
 \end{lstlisting}
 
-Interpretation of the run: the exact critical level is \code{gamma* = 1.331323}, and the SOS
-relaxation gives 1.336055, a certified upper bound within 5e-3. The two central
-gains follow from the settled game GRE solution \code{P}: \code{Ku} is the minimizing
-controller, \code{Kw} the direction the disturbance would push. The last two lines
-are the bounded-real interpretation made concrete: at \code{gamma = 0.90 gamma*} (below the
-critical level) the game is infeasible (\code{feas=0}, no controller can attenuate
-that hard), while at \code{gamma = 1.10 gamma*} (above it) the game is feasible
-(\code{feas=1}). This is exactly what the bisection in \code{S.gamegamma} certifies: it
-squeezes \code{gamma} down to the boundary between these two regimes.
+The Riccati and SOS calculations give 1.336044 and 1.336055,
+respectively. The two gains are evaluated at the Riccati value.
+The SOS program gives a certificate at 1.4696 and none at 1.2024.
 
 \hypertarget{further-game-engines}{%
 \section{Further game engines}\label{further-game-engines}}
@@ -2797,11 +2828,11 @@ the forcing.
 sys = struct('A',[-1 0.5;0 -2],'Bu',[1;0.5],'Bw',[0.3;0.6],'Q',eye(2),'Ru',1);
 g = mvst_game_gamma(sys); sys.gamma = 1.3*g.gammastar; sys.W = eye(2);
 r = mvst_game_average(sys);
-fprintf('gammastar=%.4f rho=%.4f residual=%.1e\n',g.gammastar,r.rho,r.residual);
+fprintf('gammastar=%.4f rho=%.4f error=%.1e\n',g.gammastar,r.rho,r.residual);
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-gammastar=0.3840 rho=0.7495 residual=3.7e-10
+gammastar=0.3839 rho=0.7496 error=3.7e-10
 \end{lstlisting}
 
 \code{res.Pinf} is the homogeneous game dual and \code{res.Ku}, \code{res.Kw} the saddle gains.
@@ -2817,7 +2848,7 @@ grows, the solution tends to the pure H2 solution and \code{Kw} to zero.
 
 \begin{lstlisting}[style=matlabstyle]
 sys = struct('A',[-1 0.5;0 -2],'Bu',[1;0.5],'Bw',[0.3;0.6],'Q',eye(2),'Ru',1,'Su',zeros(2,1));
-sys.gamma = 2*0.3840;                       % twice the critical level
+sys.gamma = 2*0.3840;                       % about twice the critical level
 r = mvst_game_mixed(sys);
 fprintf('iters=%d residual=%.1e h2cost=%.4f\n',r.iters,r.residual,r.h2cost);
 \end{lstlisting}
@@ -2858,8 +2889,8 @@ iteration the periodic HJI Riccati equation of the zero-sum game on a
 sampled-data plant whose control is held between samples of period \code{Tp}
 (\code{Dwc} is the optional disturbance-multiplicative noise matrix, \code{[]} for none).
 \code{[gstar,lo] = mvst\_game\_gamma\_sd\_held(A,Bu,Bw,Q,Ru,Tp,Dwc)} bisects the
-critical level, returning the feasible upper end and the infeasible lower end of
-the final bracket.
+critical level, returning the accepted upper endpoint and the last rejected
+trial. Rejection may also result from lack of convergence.
 
 \begin{lstlisting}[style=matlabstyle]
 A=[-1 0.5;0 -2]; Bu=[1;0.5]; Bw=[0.3;0.6]; Q=eye(2); Ru=1; Tp=0.2;
@@ -2886,8 +2917,8 @@ corresponds to the book chapter \textbf{Dissipativity-Based Synthesis} of the
 companion monograph. The section below states the synthesis problem in full so
 the chapter is self-contained.
 
-\hypertarget{mathematical-setting}{%
-\section{Mathematical setting}\label{mathematical-setting}}
+\hypertarget{mathematical-setting-8}{%
+\section{Mathematical setting}\label{mathematical-setting-8}}
 
 \textbf{The problem.} Given the ported system
 
@@ -3276,28 +3307,28 @@ Schur transition matrix \(M\) through
 \hypertarget{dwell-time-stability}{%
 \section{Dwell-time stability}\label{dwell-time-stability}}
 
-When flow and reset are combined, stability holds only in a dwell-time window
-and the certificate carries the \textbf{matrix exponential} of the flow over one
-dwell-time period.
+The following tests use the transition between successive switching or reset times.
 
 \hypertarget{impulsive-maximum-dwell-time}{%
 \subsection{Impulsive maximum dwell-time}\label{impulsive-maximum-dwell-time}}
 
-Take an unstable Metzler flow caught by a contractive nonnegative reset. Over one
-period the monodromy is \(J e^{A \bar T}\); it is Schur only while the dwell-time
-\(\bar T\) stays below a maximum \(\bar T^\star\). Below that threshold the
-copositive LP
+Let \(A\) be Metzler and \(J\) be entrywise nonnegative. For the unstable
+flow considered here, a sufficient condition for stability for every
+dwell-time in \((0,\bar T]\) is the existence of a vector \(p\) satisfying
 
 \[
-p \ge \mathbf{1},
-\qquad
-A^\top p \ge \varepsilon \mathbf{1},
-\qquad
-\bigl(J e^{A \bar T}\bigr)^\top p \le p - \varepsilon \mathbf{1}
+p \ge \mathbf{1}, \qquad A^\top p \ge \varepsilon\mathbf{1},\qquad
+J^\top e^{A^\top\bar T}p \le p-\varepsilon\mathbf{1}
 \]
 
-is feasible: \(V = p^\top x\) grows along the expanding flow but the reset more
-than compensates over each cycle. With the book's running data
+for a prescribed \(\varepsilon>0\). Indeed, the transition between pre-jump
+states is \(e^{At}J\) and
+
+\[
+\frac{d}{dt} J^\top e^{A^\top t}p = J^\top e^{A^\top t}A^\top p \ge 0 .
+\]
+
+Hence the last inequality also holds at every shorter dwell-time. For
 \(A = \begin{psmallmatrix} 0.5 & 1 \\ 0 & 0.5 \end{psmallmatrix}\),
 \(J = \begin{psmallmatrix} 0.1 & 0.2 \\ 0 & 0.1 \end{psmallmatrix}\), the exact
 threshold is \(\bar T^\star = 2\ln 10 \approx 4.605\):
@@ -3395,8 +3426,7 @@ For a stable positive LTI system
 \dot x = A x + E w, \qquad z = C x + F w,
 \]
 
-with \(A\) Metzler-Hurwitz and \(E, C, F \ge 0\), the induced gains are attained at
-constant inputs and are computed by linear programs.
+with \(A\) Metzler-Hurwitz and \(E, C, F \ge 0\), both gains can be computed by linear programming. We take zero initial state.
 
 \hypertarget{the-l1-gain}{%
 \subsection{The L1 gain}\label{the-l1-gain}}
@@ -3406,9 +3436,9 @@ integrated (total-mass) signals,
 
 \[
 \gamma_1
-= \sup_{w \ne 0}
-\frac{\displaystyle\int_0^\infty \mathbf{1}^\top z(t)\,dt}
-     {\displaystyle\int_0^\infty \mathbf{1}^\top w(t)\,dt},
+= \sup_{0\ne w\in L_1, w\geq0}
+\frac{\displaystyle\int_0^\infty \mathbf{1}^\top z(t)dt}
+     {\displaystyle\int_0^\infty \mathbf{1}^\top w(t)dt},
 \]
 
 and it is the value of the copositive linear program
@@ -3421,11 +3451,10 @@ A^\top \lambda + C^\top \mathbf{1} \le 0,
 E^\top \lambda + F^\top \mathbf{1} \le \gamma \mathbf{1} .
 \]
 
-The optimum is the vertex \(\lambda^\star = -(A^\top)^{-1} C^\top \mathbf{1}\),
-giving \(\gamma_1 = \max\)-channel of \(E^\top \lambda^\star + F^\top \mathbf{1}\).
-In the \textbf{scalar (SISO)} case this equals the DC gain \(C(-A)^{-1} E\) (the area
-under the nonnegative impulse response); for a MIMO system \(C(-A)^{-1}E\) is a
-matrix and \(\gamma_1\) is its largest \textbf{column} channel, not a single scalar.
+One optimal solution is \(\lambda^\star=-(A^\top)^{-1}C^\top\mathbf{1}\).
+The gain is the largest column sum of \(C(-A)^{-1}E+F\).
+It is attained by any nonzero, nonnegative integrable input supported
+on a maximizing column.
 
 \begin{lstlisting}[style=matlabstyle]
 r = mvst_pos_gain(struct('A',[-0.9 0;0.5 -0.6],'E',[1;0],'C',[1 1]), ...
@@ -3462,12 +3491,10 @@ A \xi + E \mathbf{1} \le 0,
 C \xi + F \mathbf{1} \le \gamma \mathbf{1},
 \]
 
-with optimum \(\xi^\star = (-A)^{-1} E \mathbf{1}\) and
-\(\gamma_\infty = \max(C \xi^\star + F \mathbf{1})\). In the \textbf{scalar (SISO)} case
-this is again the DC gain, so \(\gamma_1 = \gamma_\infty = C(-A)^{-1}E\); for a
-MIMO system \(\gamma_\infty\) is the largest \textbf{row} channel of the DC-gain matrix,
-so in general \(\gamma_1\) (worst column) and \(\gamma_\infty\) (worst row) differ
-and coincide only in the scalar case shown here:
+with one optimal solution \(\xi^\star=(-A)^{-1}E\mathbf{1}\).
+The gain is the largest row sum of \(C(-A)^{-1}E+F\) and is attained
+with a constant unit input in each channel. For a scalar input and
+output both gains equal \(C(-A)^{-1}E+F\).
 
 \begin{lstlisting}[style=matlabstyle]
 r = mvst_pos_gain(struct('A',[-0.9 0;0.5 -0.6],'E',[1;0],'C',[1 1]), ...
@@ -3480,6 +3507,12 @@ Linf gain = 2.037037
 \end{lstlisting}
 
 Select the norm with \code{opts.norm = 'L1'} or \code{'Linf'}.
+
+For switched and Markov jump systems, \code{F}, \code{Fc} and \code{Dw} denote the
+direct term. At a switch from mode \(i\) to mode \(j\) after an interval
+of length \(\theta\), the conditions for the two norms are, respectively,
+\(\lambda_i(\theta)\geq\lambda_j(0)\) and \(\xi_j(0)\geq\xi_i(\theta)\).
+The inequalities hold componentwise.
 
 \hypertarget{dissipativity-with-a-general-linear-supply-mvst_pos_supply}{%
 \section{\texorpdfstring{Dissipativity with a general linear supply: \code{mvst\_pos\_supply}}{Dissipativity with a general linear supply: mvst\_pos\_supply}}\label{dissipativity-with-a-general-linear-supply-mvst_pos_supply}}
@@ -3557,13 +3590,24 @@ K =
          0   -1.0010
 \end{lstlisting}
 
-The closed-loop drift \(A + B_c K\) is Metzler with negative diagonal, hence
-positive and Hurwitz. When \code{opts.certify} is true (the default) the design is
+For the above gain, we have
+
+\[
+A+B_cK=-0.001 I_2.
+\]
+
+Hence, the closed-loop system is positive and exponentially stable. When \code{opts.certify} is true (the default) the design is
 re-checked with \code{mvst\_pos\_stability} and returned in \code{res.cert}. A single shared
 input column cannot in general make an arbitrary \(A\) Metzler AND Hurwitz, so
 adequate actuation is required for feasibility. The impulsive class additionally
 designs a jump gain \(K_d\) so that \(J + B_d K_d \ge 0\) under a constant
 dwell-time.
+
+For static continuous-time gain synthesis, \code{mvst\_pos\_stabilize} requires
+zero control feedthrough (\code{Dc}). For the disturbance feedthrough, the
+routine uses the first nonempty field in the list \code{Fc}, \code{F}, \code{Dw} for
+L-infinity state feedback and in the list \code{Fz}, \code{Dw} for L1 output
+injection. The default is the zero matrix.
 
 \hypertarget{worked-case-study-an-epidemic-like-positive-system}{%
 \section{Worked case study: an epidemic-like positive system}\label{worked-case-study-an-epidemic-like-positive-system}}
@@ -3768,13 +3812,20 @@ The gain is non-increasing in \code{Tmin} (a longer guaranteed dwell-time can on
 \hypertarget{mvst_pos_stabilize_sos-timer-dependent-copositive-synthesis}{%
 \subsection{\texorpdfstring{\code{mvst\_pos\_stabilize\_sos}: timer-dependent copositive synthesis}{mvst\_pos\_stabilize\_sos: timer-dependent copositive synthesis}}\label{mvst_pos_stabilize_sos-timer-dependent-copositive-synthesis}}
 
-\code{mvst\_pos\_stabilize\_sos(sys, opts)} designs a flow gain \code{Kc(tau)} and a jump
-gain \code{Kd} that make the closed loop both positive and exponentially stable under
-a constant, minimum, or range dwell-time, through the copositive change of
-variables of the book (so the conditions are linear at each timer value). With
-\code{opts.norm = 'Linf'} and disturbance/output data present it additionally
-minimizes the closed-loop induced \code{L\_inf} gain. It is reached through
-\code{mvst\_pos\_stabilize}:
+For constant, minimum and range dwell-time, \code{mvst\_pos\_stabilize\_sos}
+uses a diagonal matrix \(X\) and the changes of variables \(U_c=K_cX\)
+and \(U_d=K_dX\). Stabilization requires strictly positive decrease
+slack. With \code{opts.norm = 'Linf'}, the program minimizes an upper bound
+on the induced gain. The matrices \(C_cX+D_cU_c\) and \(C_dX+D_dU_d\)
+must be entrywise nonnegative. The flow and jump disturbance dimensions
+are the column counts of \code{Ec} and \code{Ed}, respectively. They may differ
+from the control dimensions.
+
+Check \code{res.feas} and \code{res.info.certified} before using the result.
+In gain mode the non-strict inequalities alone need not imply exponential
+stability, in particular when the disturbance channels vanish. The
+following example calls the timer-dependent solver through
+\code{mvst\_pos\_stabilize}.
 
 \begin{lstlisting}[style=matlabstyle]
 s = struct('A',[3 -1;2 -1],'Ec',[0.5;0.1],'Cc',[0 1],'Fc',0.1,'J',[2 1;0 1.2], ...
@@ -3862,7 +3913,7 @@ and the measures are its trace and its largest eigenvalue over a period.
 \subsection{The measures, defined}\label{the-measures-defined}}
 
 \code{S.perf(measure)} computes a named performance measure, routing per system class
-to the matching exact engine (Riccati / lifted-eigenvalue for the induced gains,
+to the matching engine (Riccati / lifted-eigenvalue for the induced gains,
 Lyapunov Gramian for the covariance measures). The measures are the following.
 
 The \textbf{mean-square L2 gain} \code{'l2'} is the worst-case energy amplification (the
@@ -3925,7 +3976,7 @@ value and \code{res.measure} / \code{res.class} the resolved names.
 \hypertarget{coverage-matrix}{%
 \subsection{Coverage matrix}\label{coverage-matrix}}
 
-Not every measure is characterized for every class by the exact engines. The
+Not every measure is characterized for every class by the available methods. The
 dispatcher computes the pairs below and raises \code{mvst:perf:unsupported} (naming
 the nearest supported pair) for the rest:
 
@@ -3943,8 +3994,17 @@ measure & ct & mjls & switched & impulsive/sd & poisson \\
 \end{longtable}
 
 The induced gains (\code{l2}, \code{tracegain}) inherit every class of \code{mvst\_l2gain}. The
-Gramian measures (\code{e2p}, \code{peak}, \code{h2}) are exact for the continuous-time system
-and its constant dwell-time impulsive / sampled instance. Two further families
+periodic Gramian requires a Schur stable period map. The integral for
+\code{H2sq} is computed by an augmented matrix exponential. For the periodic
+problem, \code{e2psq} and \code{p2psq} bound the maxima of the largest eigenvalue
+and the trace of the output covariance, respectively. The calculation
+uses a second derivative bound between samples and is subject to
+roundoff. The fields \code{e2psqLower} and \code{p2psqLower} give sampled lower
+bounds. The flag \code{peakConverged} indicates whether both relative gaps
+are at most \(10^{-8}\). The arrays \code{tau}, \code{power} and \code{lambda} are
+provided for plotting.
+
+Two further families
 are routed to the dwell-time backend \code{mvst\_perf\_dwell} (next section): the
 minimum and range dwell-time versions of \code{e2p}, \code{peak}, and \code{h2} (select with
 \code{opts.dwell}), and the deterministic peak-to-peak (star-norm) measure \code{p2p},
@@ -4064,11 +4124,8 @@ backend \code{mvst\_perf\_dwell} needs SOSTOOLS and an SDP backend.
 \hypertarget{chap:13-api-reference}{%
 \chapter{API reference}\label{chap:13-api-reference}}
 
-Every public function of the toolbox, grouped by area, with the first line of
-its help (\code{help \textless{}name\textgreater{}} for the full text). The table below is generated
-directly from the source files, so it stays accurate. A few summaries are the
-first physical help line and read as sentence fragments; the continuation is in
-the function's own help.
+The following tables group the public functions by area. Use
+\code{help} followed by the function name for the full calling sequence.
 
 The recommended entry point is the \code{+mvst} package (\code{mvst.System},
 \code{mvst.Options}, \code{mvst.solvercheck}); every \code{mvst\_*} engine remains callable
@@ -4077,9 +4134,8 @@ directly.
 \hypertarget{how-to-read-this-reference}{%
 \section{How to read this reference}\label{how-to-read-this-reference}}
 
-The tables group the toolbox by area, in the order the \protect\hyperlink{chap:index}{manual map}
-walks the material. Each row names a public function and the first line of its
-help. To use a function you need three things, all reachable from here:
+The tables group the toolbox by area, in the order the \protect\hyperref[manual-map]{manual map}
+walks the material. Each row names a public function and a short summary. To use a function you need three things, all reachable from here:
 
 \begin{itemize}
 \tightlist
@@ -4170,10 +4226,10 @@ Function & Summary \\
 \midrule
 \endhead
 \code{mvst\_stability} & Exact mean-square stability analysis for the book's system classes. \\
-\code{mvst\_stabilize} & Exact state-feedback stabilization for the book's system classes. \\
-\code{mvst\_stab\_sos} & Generic SOSTOOLS stability-ANALYSIS test for linear impulsive \\
-\code{mvst\_stab\_sos\_modes} & Generic SOSTOOLS stability-ANALYSIS test on a PRODUCT CONE \\
-\code{mvst\_stabz\_sos} & Generic SOSTOOLS state-feedback stabilization synthesis for \\
+\code{mvst\_stabilize} & State-feedback design by Riccati or SOS methods. \\
+\code{mvst\_stab\_sos} & SOS stability test for impulsive systems. \\
+\code{mvst\_stab\_sos\_modes} & SOS stability tests for Markov jump and switched systems. \\
+\code{mvst\_stabz\_sos} & State-feedback stabilization of impulsive systems. \\
 \code{mvst\_stabz\_sd\_range} & Aperiodic (range) sampled-data refresh-gain synthesis for a held-input matrix-valued plant, as a matrix sum-of-squares program in the timer. \\
 \code{mvst\_stab\_critical} & Critical parameter value on the mean-square stability margin. \\
 \code{mvst\_stab\_delay} & Delay-independent stability of matrix-valued (and positive) time-delay systems (Chapter "Stability", Section sec:stab:delay, and Chapter "Linear Positive Systems", prop:pos:classncs). \\
@@ -4192,19 +4248,19 @@ Function & Summary \\
 \endhead
 \code{mvst\_solve\_finite} & Finite-horizon linear-cost optimal control (CT). \\
 \code{mvst\_solve\_infinite} & Infinite-horizon linear-cost optimal control (CT). \\
-\code{mvst\_solve\_average} & Long-term average-cost optimal control (CT). \\
+\code{mvst\_solve\_average} & Average cost for the specified initial mode distribution. \\
 \code{mvst\_solve\_finite\_tv} & Finite-horizon linear-cost optimal control, TIME-VARYING. \\
 \code{mvst\_solve\_infinite\_tv} & Infinite-horizon dual variable, TIME-VARYING. \\
-\code{mvst\_ric\_ct} & Continuous-time I-GRE residual and optimal gain for one mode. \\
+\code{mvst\_ric\_ct} & Continuous-time Riccati equation and minimizing gain. \\
 \code{mvst\_ric\_ct\_tv} & Time-varying continuous-time I-GRE residual and gain. \\
 \code{mvst\_dre\_ct} & Backward solution of the continuous-time differential I-GRE. \\
 \code{mvst\_dre\_ct\_tv} & Backward time-varying differential I-GRE. \\
 \code{mvst\_dre\_ct\_poisson} & Backward LQ Riccati for GBM + Poissonian-jump systems. \\
-\code{mvst\_care\_ct} & Infinite-horizon CT I-GRE (stochastic ARE) for one mode. \\
+\code{mvst\_care\_ct} & Stabilizing continuous-time Riccati solution for one mode. \\
 \code{mvst\_care\_ct\_poisson} & Algebraic generalized Riccati for GBM+Poisson systems. \\
-\code{mvst\_igre\_periodic\_sd} & Periodic-sampling sampled-data optimal control. \\
-\code{mvst\_oc\_sos} & Optimal control by the dual (storage-function) SOS/LMI program \\
-\code{mvst\_oc\_sos\_modes} & Optimal control by the dual (storage-function) SOS/LMI \\
+\code{mvst\_igre\_periodic\_sd} & Periodic sampled-data control with a state reset. \\
+\code{mvst\_oc\_sos} & Optimal control by storage inequalities. \\
+\code{mvst\_oc\_sos\_modes} & Mode-dependent storage inequalities for optimal control. \\
 \code{mvst\_oc\_dwell} & Causal minimum / range dwell-time optimal control of a single-cone linear impulsive system (Chapter "Linear Cost", Section sec:OC:dwell): the timer-dependent forward-Riccati / jump-GRE programs Theorem th:OC:MDT (minimum dwell-time) and Theorem th:OC:RDT (range dwell-time), with the average-cost bounds th:IMP:AC:dwell:MDT / th:IMP:AC:dwell:RDT as a secondary mode. \\
 \code{mvst\_odecap} & Terminal ODE event: stop when the state norm reaches CAP. \\
 \bottomrule
@@ -4237,14 +4293,14 @@ Function & Summary \\
 \endhead
 \code{mvst\_l2gain} & Class-dispatched L2-gain (thin router over the exact backends). \\
 \code{mvst\_l2gain\_ct} & Continuous-time L2-gain (H-infinity norm) by bisection. \\
-\code{mvst\_l2gain\_ct\_mjls} & Exact coupled mean-square L2-gain of an MJLS. \\
+\code{mvst\_l2gain\_ct\_mjls} & Finite-horizon estimate of the coupled mean-square gain. \\
 \code{mvst\_l2gain\_dt} & Discrete-time L2-gain (H-infinity norm) by exact bisection. \\
 \code{mvst\_l2gain\_dt\_mjls} & Coupled mean-square l2-gain of a discrete-time MJLS. \\
 \code{mvst\_l2gain\_ct\_dwell} & Dwell-time-certified L2-gain bound, switched system. \\
-\code{mvst\_l2gain\_ct\_poisson} & Mean-square L2-gain of a GBM+Poisson system. \\
+\code{mvst\_l2gain\_ct\_poisson} & Finite-horizon gain estimate with Poisson jumps. \\
 \code{mvst\_l2gain\_sd\_hybrid} & Exact hybrid L2-gain, flow disturbance / sampled output. \\
-\code{mvst\_diss\_sos} & Generic SOSTOOLS dissipativity-ANALYSIS program for linear \\
-\code{mvst\_diss\_sos\_modes} & Generic SOSTOOLS dissipativity-ANALYSIS program on a \\
+\code{mvst\_diss\_sos} & SOS dissipativity test for impulsive systems. \\
+\code{mvst\_diss\_sos\_modes} & Mode-dependent SOS dissipativity test. \\
 \code{mvst\_diss\_sos\_selftest} & Validation of MVST\_DISS\_SOS against exact ground truth. \\
 \code{mvst\_diss\_dwell\_cert} & MDT dissipativity certificate for a switched system. \\
 \code{mvst\_diss\_pT\_ct} & Finite-horizon storage matrix versus horizon length. \\
@@ -4254,14 +4310,14 @@ Function & Summary \\
 \code{mvst\_isp\_margin\_ct} & Input-strict-passivity index of a (stochastic) LTI flow. \\
 \code{mvst\_kyp} & Operator-domain Kalman-Yakubovich-Popov engine for matrix-valued dissipativity (Chapter "Dissipativity", Section sec:diss:kyp): the general KYP lemma for an arbitrary-sign supply matrix M, in continuous time, discrete time, and the hybrid (periodic impulsive) setting. \\
 \code{mvst\_qsr\_supply} & Validate and unpack a quadratic (Q,S,R) supply contract. \\
-\code{mvst\_dissyn\_sos} & Generic SOSTOOLS dissipative state-feedback SYNTHESIS program \\
-\code{mvst\_dissyn\_sos\_selftest} & Validation of MVST\_DISSYN\_SOS by closed-loop \\
-\code{mvst\_dof\_sos} & Generic SOSTOOLS timer-dependent output-feedback bracket \\
+\code{mvst\_dissyn\_sos} & Dissipativity-based state-feedback synthesis. \\
+\code{mvst\_dissyn\_sos\_selftest} & Closed-loop tests of dissipativity-based synthesis. \\
+\code{mvst\_dof\_sos} & Timer-dependent output-feedback synthesis. \\
 \code{mvst\_game\_gamma} & Class-dispatched H-infinity game level (thin router). \\
-\code{mvst\_game\_gamma\_ct} & Critical disturbance level gamma* of the H-infinity game. \\
-\code{mvst\_game\_gamma\_ct\_mjls} & Exact coupled critical level of the MJLS game. \\
+\code{mvst\_game\_gamma\_ct} & Numerical level of the continuous-time game. \\
+\code{mvst\_game\_gamma\_ct\_mjls} & Coupled game estimate over a finite horizon. \\
 \code{mvst\_game\_gamma\_ct\_dwell} & Certified achievable H-infinity level, switched. \\
-\code{mvst\_game\_gamma\_ct\_poisson} & Critical level gamma* for GBM+Poisson games. \\
+\code{mvst\_game\_gamma\_ct\_poisson} & Finite-horizon estimate for Poisson games. \\
 \code{mvst\_game\_dre\_ct} & Backward game (HJI) differential Riccati, continuous time. \\
 \code{mvst\_game\_dre\_ct\_poisson} & Backward game (HJI) Riccati for GBM+Poisson systems. \\
 \code{mvst\_game\_average} & Infinite-horizon average (ergodic) zero-sum game value (Chapter "Game", th:game:AC:finite / th:game:AC:suff, cor:game:AC:equiv). \\
@@ -4269,7 +4325,7 @@ Function & Summary \\
 \code{mvst\_game\_nash} & Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system (Chapter "Game", prop:game:nash:verify, eq:game:nash:GRE). \\
 \code{mvst\_game\_sd\_held} & Periodic HJI-GRE of the held-input sampled-data game. \\
 \code{mvst\_game\_gamma\_sd\_held} & Critical level of the held-input sampled-data game. \\
-\code{mvst\_game\_sos} & Generic SOSTOOLS state-feedback zero-sum GAME / minimax program \\
+\code{mvst\_game\_sos} & SOS conditions for state-feedback zero-sum games. \\
 \code{mvst\_game\_sos\_selftest} & Validation of MVST\_GAME\_SOS against exact ground truth. \\
 \bottomrule
 \end{longtable}
@@ -4284,7 +4340,7 @@ Function & Summary \\
 Function & Summary \\
 \midrule
 \endhead
-\code{mvst\_perf} & Generic performance-analysis dispatcher (Chapter "Further \\
+\code{mvst\_perf} & Performance measures for matrix-valued systems. \\
 \code{mvst\_perf\_dwell} & Dwell-time and deterministic-peak backends for MVST\_PERF (Chapter "Further Performance Measures"). \\
 \bottomrule
 \end{longtable}
@@ -4299,10 +4355,10 @@ Function & Summary \\
 Function & Summary \\
 \midrule
 \endhead
-\code{mvst\_pos\_stability} & Copositive linear-programming stability analysis for \\
-\code{mvst\_pos\_gain} & Induced-gain copositive linear programs for LTI positive \\
-\code{mvst\_pos\_stabilize} & Positivity-preserving state-feedback stabilization by \\
-\code{mvst\_pos\_supply} & General-linear-supply dissipativity by copositive linear \\
+\code{mvst\_pos\_stability} & Copositive stability tests for positive systems. \\
+\code{mvst\_pos\_gain} & Induced gains of positive systems. \\
+\code{mvst\_pos\_stabilize} & State feedback for positive systems. \\
+\code{mvst\_pos\_supply} & Copositive dissipativity tests for linear supply rates. \\
 \code{mvst\_pos\_lp} & Internal LINPROG wrapper for the positive-systems LP family. \\
 \code{mvst\_pos\_gain\_sos} & Timer-dependent copositive-SOS induced-gain programs for positive impulsive / switched systems (minimum and range dwell-time), the timer-dependent branch of MVST\_POS\_GAIN. \\
 \code{mvst\_pos\_ms} & Second-moment (mean-square) certificates for STOCHASTIC positive systems (Chapter "Linear Positive Systems", stochastic layer): the covariance-level SDP certificates that see the Brownian and Poisson noise, which the mean-level copositive-LP layer (MVST\_POS\_STABILITY / \_GAIN) is blind to. \\
@@ -4338,6 +4394,7 @@ Function & Summary \\
 Function & Summary \\
 \midrule
 \endhead
+\code{mvst\_sosopts} & Prepare solver options. \\
 \code{mvst\_sossolve} & Solve a SOSTOOLS program with the backend selected by OPTS.SOLVER. \\
 \code{mvst\_sosmatrvar} & Free (sign-indefinite) polynomial matrix variable. \\
 \code{mvst\_sosposmatrvar} & SOS (positive-semidefinite) polynomial matrix variable. \\
@@ -4374,23 +4431,21 @@ Function & Summary \\
 \hypertarget{result-struct-conventions}{%
 \section{Result-struct conventions}\label{result-struct-conventions}}
 
-Every engine returns one struct. The field names are consistent across the
-toolbox, so the same conventions apply everywhere. The recurring fields are:
+The fields below occur in several result structures.
 
 \begin{itemize}
 \tightlist
 \item
   \textbf{\code{res.feas}} (logical): the program was feasible / a certificate was found.
   Used by the synthesis and copositive-LP routines (\code{mvst\_pos\_*},
-  \code{mvst\_stabilize}, \code{mvst\_dissyn\_sos}, ...). When \code{res.feas} is false the
-  solution fields (\code{res.K}, \code{res.p}, ...) are empty rather than garbage.
+  \code{mvst\_stabilize}, \code{mvst\_dissyn\_sos}, ...). When \code{res.feas} is false, discard any returned gains and certificates.
 \item
   \textbf{\code{res.stable}} (logical): the analysis certificate holds. Returned by the
   stability analyses (\code{mvst\_stability}, \code{mvst\_pos\_stability}).
 \item
   \textbf{\code{res.gamma}} / \textbf{\code{res.gammastar}}: the computed level. \code{res.gamma} is a
   gain or cost (L2-gain, induced positive-system gain, performance measure);
-  \code{res.gammastar} is the critical game level (\code{mvst\_game\_gamma}).
+  \code{res.gammastar} is the computed game level (\code{mvst\_game\_gamma}).
 \item
   \textbf{\code{res.K}} (and \code{res.Kd} for a jump gain): the synthesized state-feedback
   gain. Synthesis routines also return the certificate in \code{res.P} (a matrix
@@ -4420,9 +4475,7 @@ summary. Some synthesis routines also return a \code{res.cert} / \code{res.close
 \hypertarget{error-id-namespace}{%
 \section{Error-id namespace}\label{error-id-namespace}}
 
-All errors raised by the toolbox carry a structured identifier of the form
-\code{mvst:\textless{}area\textgreater{}:\textless{}reason\textgreater{}}; catch them by identifier, not by message text. The
-\code{\textless{}area\textgreater{}} segment mirrors the function family:
+Use the error identifier to identify the function family and the cause of an error.
 
 \begin{longtable}[]{@{}
   >{\raggedright\arraybackslash}p{(\columnwidth - 4\tabcolsep) * \real{0.33}}

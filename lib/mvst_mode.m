@@ -28,7 +28,8 @@ function md = mvst_mode(A, B, Q, R, varargin)
 %   added to the struct, so a mode built without these arguments is
 %   byte-identical to the pre-extension output and every existing caller
 %   (MVST_RIC_CT and the Riccati solvers, which read fields by name) is
-%   unaffected.  The Riccati layer ignores any extension it does not read.
+%   unaffected.  The continuous-time Riccati solver uses Jf and lamf for
+%   Poisson state resets. A nonzero BJf requires a different jump equation.
 %
 %   See also MVST_SYSTEM, MVST_MODE_TV, MVST_TORICH, MVST_TOTHIN, MVST_RIC_CT.
 

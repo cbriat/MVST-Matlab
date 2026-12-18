@@ -1,30 +1,29 @@
 function res = mvst_game_gamma(sys, opts)
 %MVST_GAME_GAMMA  Class-dispatched H-infinity game level (thin router).
-%   RES = MVST_GAME_GAMMA(SYS) computes the critical disturbance level
-%   gamma* of the state-feedback zero-sum H-infinity game described by the
-%   struct SYS, routing to the matching per-class exact backend and
-%   returning a UNIFORM result struct.  The backends are used unchanged;
-%   this function only normalises the fields of SYS into the positional
-%   arguments each backend expects.
-%
-%   RES = MVST_GAME_GAMMA(SYS, OPTS) forces the class and passes tuning
-%   parameters through OPTS (see below).
-%
+%   RES = MVST_GAME_GAMMA(SYS,OPTS) computes a numerical disturbance level.
+%   For a constant CT drift, see RES.info for algebraic and stability checks.
+%   For a time-varying CT drift, the estimate is finite-horizon only.
+%   For sampled data RES.P is the value just before the sample. RES.info
+%   includes the augmented Pplus, sample control Ku and disturbance gain Kw0.
+%   See the individual routines for the tests applied to the other classes.
 %   OUTPUT (uniform):
-%     RES.gammastar  the critical level gamma* returned by the backend;
-%     RES.P          the settled dual(s): a matrix (ct, sd, poisson) or a
+%     RES.gammastar  the numerical level returned by the backend;
+%     RES.P          the computed dual(s): a matrix (ct, sd, poisson) or a
 %                    1 x M cell of per-mode duals (mjls); absent (dwell);
 %     RES.gains      the certified gains cell (dwell only);
 %     RES.method     the resolved class tag.
 %
 %   SYS FIELDS (drift accepts both the thin and the rich naming):
 %     .A  or .A0    flow drift  (n x n, or n x n x M; may be a function
-%                                handle @(t) for the ct/sd time-varying case)
+%                                handle @(t) for the ct time-varying case)
 %     .Bu           control input
 %     .Bw           disturbance input
 %     .Q            state weight
 %     .Ru           control weight
 %   plus, per class:
+%     sd      : .Tbar (or .Tp), identity reset, constant data,
+%               at most one disturbance diffusion channel .Dwc,
+%               no state or control diffusion and no cross weight
 %     mjls    : .Pig (or .Pi) generator, multi-mode .A0
 %     dwell   : .Td dwell-time, multi-mode .A0
 %     poisson : .Ac diffusion channels, .Jf spontaneous jump maps,
@@ -33,19 +32,23 @@ function res = mvst_game_gamma(sys, opts)
 %   OPTS FIELDS (all optional):
 %     .class   explicit class tag, one of
 %              'ct'|'sd' | 'mjls' | 'dwell'|'switched' | 'poisson'
-%     .Tlong   long horizon for the boundedness shooting (ct, mjls, poisson)
+%     .Tlong   finite horizon (time-varying ct, mjls, poisson)
+%     .rtol    relative tolerance for constant ct and sd (default 1e-6)
+%     .Nmax    maximum number of sample periods per sd trial (default 5000)
+%     .threl   relative margin for the ct disturbance block (default 1e-6)
 %     .Td      dwell-time (dwell; overrides SYS.Td)
 %     .solver  SDP backend name, carried coherently for callers that pass a
-%              shared options struct (or an MVST.OPTIONS); the exact backends
+%              shared options struct (or an MVST.OPTIONS); the backends
 %              below are purely numerical, so the field is normalized (via
 %              MVST_OPTS, without a path probe) and does not affect the result
 %
 %   CLASS INFERENCE (when OPTS.class is absent; first match wins):
+%     0. .Tbar or .Tp present                 -> 'sd'
 %     1. .Jf or .lamf present                    -> 'poisson'
 %     2. multi-mode (.A0 3-D / cell) and .Pig|.Pi -> 'mjls'
 %     3. multi-mode and .Td (SYS or OPTS)        -> 'dwell'
 %     4. otherwise                               -> 'ct'
-%   (The sampled-data game shares the 'ct' backend; use OPTS.class='ct'.)
+%   For the held-input game see MVST_GAME_GAMMA_SD_HELD.
 %
 %   Backends: MVST_GAME_GAMMA_CT, MVST_GAME_GAMMA_CT_MJLS,
 %   MVST_GAME_GAMMA_CT_DWELL, MVST_GAME_GAMMA_CT_POISSON.
@@ -76,9 +79,40 @@ Dwc = tocell3(getfld(sys, {'Dwc'}, {}));   % disturbance-mult diffusion (shared)
 
 switch cls
     case 'ct'
-        Afun = A; if ~isa(A,'function_handle'); Afun = A(:,:,1); end
-        [gstar, Pinf] = mvst_game_gamma_ct(Afun, Bu, Bw, Q, Ru, Tlong, Cn, Dwc);
+        Afun = A;
+        for f = {'S','Bc'}
+            v = getfld(sys,f,[]);
+            if ~isempty(v) && (~isnumeric(v) || any(v(:)~=0))
+                error('mvst:game_gamma:ct','Unsupported continuous-time field %s.',f{1});
+            end
+        end
+        if ~isempty(getfld(sys,{'Tp','Tbar'},[]))
+            error('mvst:game_gamma:period','For sampled data use class sd.');
+        end
+        [gstar, Pinf, res.info] = mvst_game_gamma_ct(Afun, Bu, Bw, Q, Ru, Tlong, Cn, Dwc, ...
+            getopt(opts,'rtol',[]),getopt(opts,'threl',[]));
         res.gammastar = gstar; res.P = Pinf;
+
+    case 'sd'
+        Tp = getfld(sys,{'Tbar','Tp'},[]);
+        if isempty(Tp) || (isfield(sys,'Tp') && ~isempty(sys.Tp) && ~isequal(sys.Tp,Tp))
+            error('mvst:game_gamma:period','Supply one positive sampling period Tbar or Tp.');
+        end
+        if ~isnumeric(A) || ~ismatrix(A) || numel(Dwc)>1 || ...
+                ~isequal(getfld(sys,{'J'},eye(size(A,1))),eye(size(A,1)))
+            error('mvst:game_gamma:sd','Require constant A, identity J and at most one Dwc channel.');
+        end
+        for f = {'Ac','Bc','S','Jf','lamf','BJ','Bd','Bdf','BJf'}
+            v = getfld(sys,f,[]);
+            if ~isempty(v) && (~isnumeric(v) || any(v(:)~=0))
+                error('mvst:game_gamma:sd','Unsupported sampled-data field %s.',f{1});
+            end
+        end
+        D = []; if ~isempty(Dwc); D = Dwc{1}; end
+        [gstar,lo,out] = mvst_game_gamma_sd_held(A,Bu,Bw,Q,Ru,Tp,D, ...
+            getopt(opts,'rtol',[]),getopt(opts,'Nmax',[]));
+        res.gammastar = gstar; res.P = out.S;
+        res.info = out; res.info.lo = lo; res.info.hi = gstar;
 
     case 'mjls'
         Pig = getfld(sys, {'Pig','Pi'}, []);
@@ -122,11 +156,13 @@ function cls = resolve_class(sys, opts)
 if isfield(opts, 'class') && ~isempty(opts.class)
     cls = lower(opts.class);
     if strcmp(cls,'switched'); cls = 'dwell'; end
-    if strcmp(cls,'sd');       cls = 'ct';    end
+    if strcmp(cls,'sampled'); cls = 'sd'; end
     return;
 end
 multi = ismode_multi(sys);
-if isfield(sys,'Jf') || isfield(sys,'lamf')
+if ~isempty(getfld(sys,{'Tp','Tbar'},[]))
+    cls = 'sd';
+elseif isfield(sys,'Jf') || isfield(sys,'lamf')
     cls = 'poisson';
 elseif multi && (isfield(sys,'Pig') || isfield(sys,'Pi'))
     cls = 'mjls';

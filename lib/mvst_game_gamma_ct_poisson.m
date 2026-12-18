@@ -1,8 +1,8 @@
 function [gstar, Pinf, info] = mvst_game_gamma_ct_poisson(A, Bu, Bw, Cc, Jc, lam, Q, Ru, Tlong, BuJc, BwJc, Rdc, rtol, threl)
-%MVST_GAME_GAMMA_CT_POISSON  Critical level gamma* for GBM+Poisson games.
+%MVST_GAME_GAMMA_CT_POISSON  Finite-horizon estimate for Poisson games.
 %   Bisection on the disturbance level, feasibility decided by boundedness
 %   of the backward game Riccati of MVST_GAME_DRE_CT_POISSON over [0,TLONG]
-%   (finite escape <=> the maximizer wins <=> gamma < gamma*).
+%   with zero terminal value. This test alone gives no infinite-horizon guarantee.
 %
 %   Optional trailing cells BuJc, BwJc, Rdc (one entry per jump map) route the
 %   jump control/disturbance channels and jump-control weight into the static

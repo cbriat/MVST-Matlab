@@ -1,6 +1,6 @@
 function res = mvst_pos_gain_sos(sys, opts)
 %MVST_POS_GAIN_SOS  Timer-dependent copositive-SOS induced-gain programs for
-%   positive impulsive / switched systems (minimum and range dwell-time), the
+%   positive impulsive / switched systems with prescribed dwell-time, the
 %   timer-dependent branch of MVST_POS_GAIN.  Implements the book's
 %   displayed sliced conditions LITERALLY (forward timer tau = t - t_k of
 %   eq:pos:timer):
@@ -23,23 +23,22 @@ function res = mvst_pos_gain_sos(sys, opts)
 %       minimum dwell-time adds the frozen trace tail (eq:pos:trtail):
 %         A(Tmin)' lambda(Tmin) + Cc' 1 <= 0.
 %
-%   The two programs are GENUINELY different (backward adjoint vs forward tube),
-%   not transposes; the book states them separately.  NO differentiability pin
-%   is imposed (the book uses the algebraic frozen tail only); range dwell-time
-%   imposes the jump rows for all theta in [Tmin,Tmax] (a robust family) through
+%   The minimum dwell-time condition uses the algebraic inequality at Tmin.
+%   For a range of dwell-times the program imposes the jump conditions
+%   for all theta in [Tmin,Tmax] through
 %   the interval Positivstellensatz multiplier (theta-Tmin)(Tmax-theta).
 %
 %   CLASSES:
 %     impulsive : single Metzler A(tau), nonnegative J,Ec,Ed,Cc,Cd,Fc,Fd.
 %     switched  : per-mode Metzler A_i(tau) (cells), state continuous at a
-%                 switch (identity map, no disturbance injection), so the book
-%                 jump row specializes to  xi_new(0) >= xi_old(theta)  (L1:
-%                 lambda_new... see below) for every admissible transition
-%                 old -> new; certificate is one tube per mode.
+%                 switch (identity map, no disturbance injection). At every
+%                 admissible switch from i to j the conditions are
+%                 xi_j(0) >= xi_i(theta) for Linf and
+%                 lambda_i(theta) >= lambda_j(0) for L1.
 %
 %   SYS FIELDS (impulsive): .A (n x n, or a function handle @(tau)->n x n for a
-%     timer-varying Metzler flow), .Ec/.E (n x mc), .Cc/.C (qc x n),
-%     .Fc/.F (qc x mc; default 0), .J (n x n), .Ed (n x md; default 0),
+%     timer-varying Metzler flow), .Ec/.E/.Bw (n x mc), .Cc/.C (qc x n),
+%     .Fc/.F/.Dw (qc x mc; default 0), .J (n x n), .Ed (n x md; default 0),
 %     .Cd (qd x n; default Cc), .Fd (qd x md; default 0).
 %   SYS FIELDS (switched): .A a 1xN cell of Metzler drifts (or handles),
 %     per-mode .Ec,.Cc,.Fc cells (or shared matrices broadcast to all modes),
@@ -49,17 +48,18 @@ function res = mvst_pos_gain_sos(sys, opts)
 %   OPTS FIELDS:
 %     .norm    'L1' | 'Linf' (required).
 %     .class   'impulsive' | 'switched'.
-%     .dwell   'min' | 'range' (required here).
-%     .Tmin,.Tmax  dwell bounds ('min' uses Tmin; 'range' uses both).
+%     .dwell   'constant' | 'min' | 'range' (required here).
+%     .Tbar    period for 'constant'.
+%     .Tmin,.Tmax  dwell-time bounds ('min' uses Tmin; 'range' uses both).
 %     .deg     timer-polynomial degree of the certificate (default 4).
 %     .eps     strict positivity floor of the certificate (default 1e-4).
 %     .solver  SDP backend for SOSTOOLS (default 'sedumi'), via MVST_OPTS.
 %
 %   RES FIELDS:
-%     .gamma   the certified induced gain (min gamma), [] if infeasible;
+%     .gamma   numerical upper bound on the gain, [] on failure;
 %     .weights the certificate: a function handle @(tau)->vector (lambda or xi),
 %              or a 1xN cell of such handles for 'switched';
-%     .feas    logical feasibility (finite gamma returned);
+%     .feas    logical feasibility (solver status and finite gain);
 %     .norm, .class, .dwell, .info (raw SOS solution / degrees).
 %
 %   See also MVST_POS_GAIN, MVST_SOSPOSMATRVAR, MVST_SOSMATRVAR, MVST_POS_LP.
@@ -109,11 +109,9 @@ function res = mvst_pos_gain_sos(sys, opts)
 
     switch cls
         case 'impulsive'
-            [prog, wfun] = build_impulsive(prog, sys, ctx);
-            weights = wfun;
+            [prog, w] = build_impulsive(prog, sys, ctx);
         case 'switched'
-            [prog, wfun] = build_switched(prog, sys, ctx);
-            weights = wfun;
+            [prog, w] = build_switched(prog, sys, ctx);
         otherwise
             error('mvst:pos:class', ...
                   'MVST_POS_GAIN_SOS class must be ''impulsive'' or ''switched''.');
@@ -121,30 +119,40 @@ function res = mvst_pos_gain_sos(sys, opts)
 
     prog = sossetobj(prog, gv);
     so = mvst_sosopts(oo);
-    prog = mvst_sossolve(prog, so);
+    [prog, info] = mvst_sossolve(prog, so);
+    res.info = struct('deg', deg, 'T', T, 'solver', oo.solver, 'status', info);
+    if ~(info.pinf == 0 && info.dinf == 0 && info.numerr < 2); return; end
 
     gval = double(sosgetsol(prog, gv));
-    res.info = struct('deg', deg, 'T', T, 'solver', oo.solver);
-    if isfinite(gval)
-        res.feas    = true;
-        res.gamma   = gval;
-        res.weights = weights;
+    if ~isfinite(gval); return; end
+    res.feas = true;
+    res.gamma = gval;
+    if iscell(w)
+        res.weights = cellfun(@(v) weightfun(sosgetsol(prog,v),th,T), ...
+                              w,'UniformOutput',false);
+    else
+        res.weights = weightfun(sosgetsol(prog,w),th,T);
     end
+end
+
+function f = weightfun(v,th,T)
+    % Beyond the minimum dwell-time the certificate is held at its endpoint.
+    f = @(tau) double(subs(v,th,min(tau,T)/T));
 end
 
 % ======================================================================= %
 %  Impulsive builder                                                       %
 % ======================================================================= %
-function [prog, wfun] = build_impulsive(prog, sys, ctx)
+function [prog, w] = build_impulsive(prog, sys, ctx)
     th = ctx.th;
-    A  = mvst_getf(sys, 'A', []);
-    Ec = mvst_getf(sys, 'Ec', mvst_getf(sys, 'E', []));
+    A  = mvst_getf(sys, 'A', mvst_getf(sys,'A0',[]));
+    Ec = mvst_getf(sys, 'Ec', mvst_getf(sys, 'E', mvst_getf(sys,'Bw',[])));
     Cc = mvst_getf(sys, 'Cc', mvst_getf(sys, 'C', []));
     if isempty(A) || isempty(Ec) || isempty(Cc)
         error('mvst:pos:gaindata', 'SYS needs .A, .Ec/.E and .Cc/.C.');
     end
     n  = matdim(A); mc = size(Ec,2); qc = size(Cc,1);
-    Fc = mvst_getf(sys, 'Fc', mvst_getf(sys, 'F', zeros(qc, mc)));
+    Fc = feedthrough(getFdata(sys),qc,mc);
     J  = mvst_getf(sys, 'J', zeros(n));
     Ed = mvst_getf(sys, 'Ed', zeros(n, 0));
     Cd = mvst_getf(sys, 'Cd', Cc);
@@ -159,20 +167,19 @@ function [prog, wfun] = build_impulsive(prog, sys, ctx)
     w0 = subs(w, th, 0);
 
     prog = gain_rows(prog, ctx, w, w0, Ath, AT, Ec, Cc, Fc, J, Ed, Cd, Fd, n);
-    wfun = @(tau) double(subs(w, th, tau/ctx.T));
 end
 
 % ======================================================================= %
 %  Switched builder (state continuous at a switch: identity map, no Ed)    %
 % ======================================================================= %
-function [prog, wfun] = build_switched(prog, sys, ctx)
+function [prog, w] = build_switched(prog, sys, ctx)
     th = ctx.th;
-    Acell = mvst_getf(sys, 'A', []);
+    Acell = mvst_getf(sys, 'A', mvst_getf(sys,'A0',[]));
     if ~iscell(Acell); error('mvst:pos:switched','switched needs a cell .A.'); end
     N = numel(Acell); n = matdim(Acell{1});
-    Ec = ascellN(mvst_getf(sys,'Ec',mvst_getf(sys,'E',[])), N);
+    Ec = ascellN(mvst_getf(sys,'Ec',mvst_getf(sys,'E',mvst_getf(sys,'Bw',[]))), N);
     Cc = ascellN(mvst_getf(sys,'Cc',mvst_getf(sys,'C',[])), N);
-    Fc = ascellN(mvst_getf(sys,'Fc',mvst_getf(sys,'F',[])), N);
+    Fc = ascellN(getFdata(sys), N);
     trans = mvst_getf(sys, 'trans', all_trans(N));
 
     mons = monomials(th, 0:ctx.deg);
@@ -185,7 +192,7 @@ function [prog, wfun] = build_switched(prog, sys, ctx)
     for i = 1:N
         Eci = Ec{i}; Cci = Cc{i};
         qc = size(Cci,1); mc = size(Eci,2);
-        if isempty(Fc{i}); Fci = zeros(qc,mc); else; Fci = Fc{i}; end
+        Fci = feedthrough(Fc{i},qc,mc);
         Ath = evalM(Acell{i}, ctx.T*th);  AT = evalM(Acell{i}, ctx.Tmin);
         prog = flow_output_rows(prog, ctx, w{i}, Ath, AT, Eci, Cci, Fci, n);
     end
@@ -194,7 +201,6 @@ function [prog, wfun] = build_switched(prog, sys, ctx)
         io = trans(k,1); jn = trans(k,2);          % old -> new
         prog = switch_rows(prog, ctx, w{io}, w0{jn}, n);
     end
-    wfun = cellfun(@(p) @(tau) double(subs(p, th, tau/ctx.T)), w, 'UniformOutput', false);
 end
 
 % ======================================================================= %
@@ -249,12 +255,14 @@ function prog = flow_output_rows(prog, ctx, w, Ath, AT, Ec, Cc, Fc, n)
 end
 
 function prog = switch_rows(prog, ctx, wold, w0new, n)
-% Switched jump (book row, identity map, no disturbance):
-%   Linf:  xi_new(0) >= xi_old(theta)  ->  xi_old(theta) - xi_new(0) <= 0
-%   L1  :  lambda_old(theta) - lambda_new(0) <= 0  (adjoint continuity)
+% The state is continuous at a switch. The L1 storage cannot increase,
+% whereas the Linf upper bound on the state cannot decrease.
     wj = jumpval(ctx, wold);
-    e  = wj - w0new;
-    prog = jump_ineq(prog, ctx, -e, n);
+    if strcmp(ctx.nrm,'l1')
+        prog = jump_ineq(prog, ctx, wj - w0new, n);
+    else
+        prog = jump_ineq(prog, ctx, w0new - wj, n);
+    end
 end
 
 % ======================================================================= %
@@ -317,3 +325,13 @@ function tr = all_trans(N)
     for i = 1:N; for j = 1:N; if i~=j; k=k+1; tr(k,:)=[i j]; end; end; end
 end
 function r = numel_rows(e); r = size(e,1); end
+function F = getFdata(sys)
+    F = mvst_getf(sys,'F', mvst_getf(sys,'Fc', mvst_getf(sys,'Dw',[])));
+end
+function F = feedthrough(F,p,m)
+    if isempty(F); F = zeros(p,m); end
+    if isscalar(F); F = F*ones(p,m); end
+    if ~isequal(size(F),[p m])
+        error('mvst:pos:feedthrough','Expected a %d-by-%d feedthrough matrix.',p,m);
+    end
+end

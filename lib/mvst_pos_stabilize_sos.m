@@ -2,8 +2,7 @@ function res = mvst_pos_stabilize_sos(sys, opts)
 %MVST_POS_STABILIZE_SOS  Timer-dependent copositive-SOS state-feedback synthesis
 %   for positive impulsive systems under constant / minimum / range dwell-time,
 %   the timer-dependent branch of MVST_POS_STABILIZE.  It designs a
-%   flow gain Kc(tau) and a jump gain Kd (or Kd(theta)) rendering the closed
-%   loop BOTH positive and exponentially stable, via the copositive change of
+%   flow gain Kc(tau) and a jump gain Kd (or Kd(theta)) using the change of
 %   variables of Lemma lem:pos:cov (X = diag(lambda), Uc = Kc X, Ud = Kd X), so
 %   the design conditions are linear in (lambda, Uc, Ud) at each timer value.
 %
@@ -15,17 +14,20 @@ function res = mvst_pos_stabilize_sos(sys, opts)
 %     * GAIN-OPTIMAL (when OPTS.norm = 'Linf' and disturbance/output data are
 %       present): the SAME positivity change of variables together with the
 %       closed-loop peak-gain rows of Cor. cor:pos:Linfslice (forward tube
-%       xi = lambda), minimizing the induced Linf x ellinf gain gamma.
+%       xi = lambda), minimizing an upper bound on the Linf x ellinf gain.
+%       The gain inequalities alone do not imply exponential stability
+%       when disturbance channels vanish.
 %
 %   ROWS (exactly as displayed; forward timer tau = t - t_k of eq:pos:timer):
 %     positivity  A(tau) X + Bc Uc + alpha I >= 0        (entrywise, on the
-%                 dwell interval),  J X(theta) + Bd Ud >= 0  (entrywise);
+%                 dwell-time interval),  J X(theta) + Bd Ud >= 0  (entrywise);
 %     decrease    [-dX/dtau + A X + Bc Uc] 1 <= -eps 1   (stabilization)
-%                 or  [-dX/dtau + (A X + Bc Uc) 1] + Ec 1 <= 0  (gain, the tube
+%                 or  [-dX/dtau + A X + Bc Uc] 1 + Ec 1 <= 0  (gain, the tube
 %                 flow of the closed loop);
 %     jump        [J X(theta) + Bd Ud - X(0)] 1 <= -eps 1  (stabilization)
 %                 or  <= -Ed 1  (gain);
-%     output      (Cc X + Dc Uc) 1 + Fc 1 <= gamma 1,  (Cd X(theta) + Dd Ud) 1
+%     output      Cc X + Dc Uc >= 0 and Cd X(theta) + Dd Ud >= 0 entrywise,
+%                 (Cc X + Dc Uc) 1 + Fc 1 <= gamma 1,  (Cd X(theta) + Dd Ud) 1
 %                 + Fd 1 <= gamma 1   (gain only);
 %     tail        minimum dwell-time adds the frozen tail
 %                 [A(Tmin) X(Tmin) + Bc Uc(Tmin)] 1 <= (-eps 1 | -Ec 1)
@@ -39,12 +41,14 @@ function res = mvst_pos_stabilize_sos(sys, opts)
 %   Kmax X - Uc >= 0 and Uc + Kmax X >= 0 (the NAHS C5/C6 rows); documented as
 %   a numerical regularizer only.
 %
-%   SYS FIELDS: .A (Metzler; n x n or a handle @(tau)), .Bc/.B (n x mc),
+%   SYS FIELDS: .A (n x n or a handle @(tau)), .Bc/.B (n x mc),
 %     .J (n x n), .Bd (n x md; default Bc); gain mode also reads
-%     .Ec/.E,.Cc/.C,.Fc/.F,.Ed,.Cd,.Fd,.Dc,.Dd.
+%     .Ec/.E/.Bw,.Cc/.C,.Fc/.F/.Dw,.Ed,.Cd,.Fd,.Dc,.Dd.
+%     Ec and Fc have one column per flow disturbance. Ed and Fd have one
+%     column per jump disturbance. Dc and Dd multiply the control inputs.
 %   OPTS FIELDS: .dwell 'constant'|'min'|'range'; .Tbar/.Tmin/.Tmax; .norm
 %     ('Linf' selects gain-optimal); .deg (timer degree, default 2); .eps
-%     (positivity floor, default 1e-4); .margin (decrease slack, stabilization);
+%     (positivity floor, default 1e-4);
 %     .Kmax (optional gain cap, default []); .solver.
 %
 %   RES FIELDS: .feas; .gamma (gain mode); .slack (stabilization); .Kc @(tau),
@@ -59,8 +63,10 @@ function res = mvst_pos_stabilize_sos(sys, opts)
     dwl  = lower(mvst_getf(opts,'dwell',''));
     deg  = mvst_getf(opts,'deg', 2);
     eps0 = mvst_getf(opts,'eps', 1e-4);
-    mrg  = mvst_getf(opts,'margin', 1e-3);
     Kmax = mvst_getf(opts,'Kmax', []);
+    if ~isscalar(eps0) || ~isreal(eps0) || ~isfinite(eps0) || eps0<=0
+        error('mvst:pos:gaindata','The positivity floor must be strictly positive.');
+    end
     if ~any(strcmp(dwl,{'constant','min','range'}))
         error('mvst:pos:dwell','dwell must be ''constant'',''min'' or ''range''.');
     end
@@ -72,10 +78,17 @@ function res = mvst_pos_stabilize_sos(sys, opts)
     J  = mvst_getf(sys,'J', zeros(n));
     Bd = mvst_getf(sys,'Bd', Bc); md = size(Bd,2);
 
-    % gain-optimal mode iff Linf norm requested AND disturbance/output present
-    Ec = mvst_getf(sys,'Ec', mvst_getf(sys,'E',[]));
+    if size(Bc,1)~=n || size(Bd,1)~=n || ~isequal(size(J),[n n])
+        error('mvst:pos:gaindata','Inconsistent state dimensions for Bc, Bd or J.');
+    end
+
+    % A request for a gain bound requires disturbance and output data.
+    Ec = mvst_getf(sys,'Ec', mvst_getf(sys,'E',mvst_getf(sys,'Bw',[])));
     Cc = mvst_getf(sys,'Cc', mvst_getf(sys,'C',[]));
-    gainmode = strcmpi(mvst_getf(opts,'norm',''),'Linf') && ~isempty(Ec) && ~isempty(Cc);
+    gainmode = strcmpi(mvst_getf(opts,'norm',''),'Linf');
+    if gainmode && (isempty(Ec) || isempty(Cc))
+        error('mvst:pos:gaindata','Linf synthesis requires a disturbance and a performance output.');
+    end
 
     Tmin = mvst_getf(opts,'Tmin', mvst_getf(sys,'Tmin',[]));
     Tmax = mvst_getf(opts,'Tmax', mvst_getf(sys,'Tmax',[]));
@@ -92,7 +105,9 @@ function res = mvst_pos_stabilize_sos(sys, opts)
     end
 
     if gainmode
-        [Fc,Ed,Cd,Fd,Dc,Dd,qc,qd,~] = gain_data(sys, Ec, Cc, n, mc, md);
+        [Fc,Ed,Cd,Fd,Dc,Dd,qc,qd] = gain_data(sys, Ec, Cc, n, mc, md);
+        wc = ones(size(Ec,2),1);
+        wd = ones(size(Ed,2),1);
     end
 
     pvar th;
@@ -113,22 +128,26 @@ function res = mvst_pos_stabilize_sos(sys, opts)
         prog = sosineq(prog, 1 - sl);                        % slack <= 1: scaling a feasible (lambda,U,sl) by c>1 stays feasible (monotonicity), so the maximized slack is unbounded without this cap
     end
 
-    onen = ones(n,1); onemc = ones(mc,1); onemd = ones(md,1);
+    onen = ones(n,1);
     g  = th*(1-th);
     lamdot = diff(lam,th)/T;
     lam0 = subs(lam,th,0); lamT = subs(lam,th,1); UcT = subs(Uc,th,1);
-    Ath  = evalM(A, T*th);  AT = evalM(A, Tmin);
-    AX = @(L,M) M .* (onen*L.');                 % (M diag(L))_{ij} = M_ij L_j
+    Ath  = evalM(A, T*th);
+    AX = @(L,M) M .* (ones(size(M,1),1)*L.');                 % (M diag(L))_{ij} = M_ij L_j
 
-    % ---- positivity (entrywise) on the dwell interval --------------------- %
+    % ---- positivity (entrywise) on the dwell-time interval --------------------- %
     Mmetz = AX(lam,Ath) + Bc*Uc + al*eye(n);
     prog  = intv_mat(prog, Mmetz, g, th, deg);
-    % ---- flow / decrease on the dwell interval ---------------------------- %
+    % ---- flow / decrease on the dwell-time interval ---------------------------- %
     AXBU  = AX(lam,Ath) + Bc*Uc;
     if gainmode
-        flow = -lamdot + AXBU*onen + Ec*onemc;                    % <= 0
+        flow = -lamdot + AXBU*onen + Ec*wc;                    % <= 0
         prog = intv_vec(prog, -flow, g, th, deg, n);
-        outf = Cc*lam + Dc*(Uc*onen) + Fc*onemc - gv*ones(qc,1);  % <= 0
+        Yc = AX(lam,Cc) + Dc*Uc;
+        if any(Dc(:)) || any(Cc(:)<0)
+            prog = intv_mat(prog,Yc,g,th,deg);
+        end
+        outf = Yc*onen + Fc*wc - gv*ones(qc,1);
         prog = intv_vec(prog, -outf, g, th, deg, qc);
     else
         flow = -lamdot + AXBU*onen + sl*onen;                     % <= 0 (slack)
@@ -138,7 +157,7 @@ function res = mvst_pos_stabilize_sos(sys, opts)
     prog = intv_vec(prog, lam - eps0*onen, g, th, deg, n);
     % ---- optional gain cap (script-side regularizer, default off) --------- %
     if ~isempty(Kmax)
-        Xrow = onemc*lam.';                        % broadcast lambda over mc rows
+        Xrow = ones(mc,1)*lam.';                        % broadcast lambda over mc rows
         prog = intv_mat(prog, Kmax*Xrow - Uc, g, th, deg);
         prog = intv_mat(prog, Uc + Kmax*Xrow, g, th, deg);
     end
@@ -148,9 +167,13 @@ function res = mvst_pos_stabilize_sos(sys, opts)
         Mj  = AX(lam,J) + Bd*Ud;                  % J X(theta) + Bd Ud(theta)
         prog = jmp_mat(prog, Mj, th, Tmin, T, deg);
         if gainmode
-            jt = Mj*onen - lam0 + Ed*onemd;       % <= 0
+            jt = Mj*onen - lam0 + Ed*wd;       % <= 0
             prog = jmp_vec(prog, -jt, th, Tmin, T, deg, n);
-            oj = Cd*lam + Dd*(Ud*onen) + Fd*onemd - gv*ones(qd,1);
+            Yd = AX(lam,Cd) + Dd*Ud;
+            if any(Dd(:)) || any(Cd(:)<0)
+                prog = jmp_mat(prog,Yd,th,Tmin,T,deg);
+            end
+            oj = Yd*onen + Fd*wd - gv*ones(qd,1);
             prog = jmp_vec(prog, -oj, th, Tmin, T, deg, qd);
         else
             jt = Mj*onen - lam0 + sl*onen;        % <= 0 (slack)
@@ -160,19 +183,23 @@ function res = mvst_pos_stabilize_sos(sys, opts)
         Mj  = AX(lamT,J) + Bd*Ud;                 % J X(T) + Bd Ud
         for i=1:n; for j=1:n; prog = siq(prog, Mj(i,j)); end; end
         if gainmode
-            jt = Mj*onen - lam0 + Ed*onemd;  for i=1:n; prog=siq(prog,-jt(i)); end
-            oj = Cd*lamT + Dd*(Ud*onen) + Fd*onemd - gv*ones(qd,1);
+            jt = Mj*onen - lam0 + Ed*wd;  for i=1:n; prog=siq(prog,-jt(i)); end
+            Yd = AX(lamT,Cd) + Dd*Ud;
+            if any(Dd(:)) || any(Cd(:)<0)
+                for i=1:qd; for j=1:n; prog=siq(prog,Yd(i,j)); end; end
+            end
+            oj = Yd*onen + Fd*wd - gv*ones(qd,1);
             for i=1:qd; prog=siq(prog,-oj(i)); end
         else
             jt = Mj*onen - lam0 + sl*onen;   for i=1:n; prog=siq(prog,-jt(i)); end
         end
     end
 
-    % ---- minimum-dwell frozen tail (eq:pos:szm:tail) ---------------------- %
+    % ---- minimum dwell-time frozen tail (eq:pos:szm:tail) ---------------------- %
     if strcmp(dwl,'min')
-        tail = AX(lamT,AT)*onen + Bc*(UcT*onen);
-        if gainmode; tail = tail + Ec*onemc; rhs = 0;
-        else;        tail = tail + sl*onen;  rhs = 0; end %#ok<NASGU>
+        tail = AX(lamT,evalM(A,T))*onen + Bc*(UcT*onen);
+        if gainmode; tail = tail + Ec*wc;
+        else;        tail = tail + sl*onen; end
         for i=1:n; prog = siq(prog, -tail(i)); end
     end
 
@@ -180,45 +207,62 @@ function res = mvst_pos_stabilize_sos(sys, opts)
     if gainmode; prog = sossetobj(prog, gv); else; prog = sossetobj(prog, -sl); end
     so = mvst_sosopts(oo);
     [prog, sinfo] = mvst_sossolve(prog, so);
-    % Clean-solve test (mvst_kyp convention): numerr < 2 on every backend. On nosdp, numerr == 2
-    % (uncertified_*, stalled, max_iter) still returns the design but labeled uncertified.
-    isno = strcmpi(char(oo.solver),'nosdp');
-    solved = (sinfo.pinf == 0 && sinfo.dinf == 0);
-    certified = (sinfo.numerr < 2);
-    if solved && ~certified
-        if ~isno; solved = false; end
-    end
-
-    lamv = sosgetsol(prog, lam); Ucv = sosgetsol(prog, Uc); Udv = sosgetsol(prog, Ud);
     res = struct('feas',false,'gamma',[],'slack',[],'Kc',[],'Kd',[], ...
-                 'lambda',[],'Uc',Ucv,'Ud',Udv,'class','impulsive','dwell',dwl,'info',[]);
-    res.info = struct('deg',deg,'T',T,'solver',oo.solver,'certified',certified);
-    if solved && ~certified
-        warning('mvst:uncertified', 'mvst_pos_stabilize_sos: the nosdp optimum is uncertified (status %s); the design is returned but info.certified = false.', sinfo.nosdp_status);
+                 'lambda',[],'Uc',[],'Ud',[],'class','impulsive','dwell',dwl,'info',[]);
+    res.info = struct('deg',deg,'T',T,'solver',oo.solver,'certified',false,'status',sinfo);
+    if sinfo.pinf ~= 0 || sinfo.dinf ~= 0; return; end
+    if ~(sinfo.numerr < 2)
+        % Keep the documented SOSNOSDP candidate only for an uncertified optimum.
+        if ~strcmpi(char(oo.solver),'nosdp') || ~strcmp(sinfo.nosdp_status,'uncertified_optimal')
+            return;
+        end
+        warning('mvst:uncertified','The SOSNOSDP optimum is uncertified. Check info.certified before using the design.');
     end
-    res.lambda = @(tau) double(subs(lamv, th, tau/T));
-    res.Kc = @(tau) gainrow(Ucv, lamv, th, tau/T, mc);
-    if strcmp(dwl,'range'); res.Kd = @(theta) gainrow(Udv, lamv, th, theta/T, md);
-    else;                   res.Kd = gainrow(Udv, lamv, th, 1, md); end
     if gainmode
         gval = double(sosgetsol(prog, gv));
-        if solved && isfinite(gval); res.feas = true; res.gamma = gval; end
+        if ~isfinite(gval); return; end
+        res.gamma = gval;
     else
-        sval = double(sosgetsol(prog, sl));
-        res.slack = sval; res.feas = solved && sval > 1e-7; %#ok<*PROP>
+        res.slack = double(sosgetsol(prog, sl));
+        if ~isfinite(res.slack) || res.slack <= 1e-7; return; end
     end
+    lamv = sosgetsol(prog,lam);
+    Ucv = sosgetsol(prog,Uc);
+    Udv = sosgetsol(prog,Ud);
+    res.Uc = Ucv; res.Ud = Udv;
+    if strcmp(dwl,'min')
+        timer = @(tau) min(tau,T)/T;
+    else
+        timer = @(tau) tau/T;
+    end
+    res.lambda = @(tau) double(subs(lamv,th,timer(tau)));
+    res.Kc = @(tau) gainrow(Ucv,lamv,th,timer(tau),mc);
+    if strcmp(dwl,'range'); res.Kd = @(theta) gainrow(Udv,lamv,th,theta/T,md);
+    else;                   res.Kd = gainrow(Udv,lamv,th,1,md); end
+    res.feas = true;
+    res.info.certified = sinfo.numerr < 2;
 end
 
 % ======================================================================= %
-function [Fc,Ed,Cd,Fd,Dc,Dd,qc,qd,mc] = gain_data(sys, Ec, Cc, n, mc, md)
-    qc = size(Cc,1); mcx = size(Ec,2);
-    Fc = mvst_getf(sys,'Fc', mvst_getf(sys,'F', zeros(qc,mcx)));
-    Ed = mvst_getf(sys,'Ed', zeros(n,md));
+function [Fc,Ed,Cd,Fd,Dc,Dd,qc,qd] = gain_data(sys, Ec, Cc, n, mc, md)
+    qc = size(Cc,1); pc = size(Ec,2);
+    Fc = mvst_getf(sys,'Fc', mvst_getf(sys,'F',mvst_getf(sys,'Dw',zeros(qc,pc))));
+    Fd = mvst_getf(sys,'Fd',[]);
+    Ed = mvst_getf(sys,'Ed', zeros(n,size(Fd,2)));
     Cd = mvst_getf(sys,'Cd', Cc); qd = size(Cd,1);
-    Fd = mvst_getf(sys,'Fd', zeros(qd, size(Ed,2)));
-    Dc = mvst_getf(sys,'Dc', zeros(qc, mc));
-    Dd = mvst_getf(sys,'Dd', zeros(qd, md));
-    mc = mcx;
+    pd = size(Ed,2);
+    if isempty(Fd); Fd = zeros(qd,pd); end
+    Dc = mvst_getf(sys,'Dc', zeros(qc,mc));
+    Dd = mvst_getf(sys,'Dd', zeros(qd,md));
+    if size(Ec,1)~=n || size(Ed,1)~=n || size(Cc,2)~=n || size(Cd,2)~=n ...
+       || ~isequal(size(Fc),[qc pc]) || ~isequal(size(Fd),[qd pd]) ...
+       || ~isequal(size(Dc),[qc mc]) || ~isequal(size(Dd),[qd md])
+        error('mvst:pos:gaindata','Inconsistent dimensions for control, disturbance or output matrices.');
+    end
+    disturbance = [Ec(:);Ed(:);Fc(:);Fd(:)];
+    if ~isreal(disturbance) || any(~isfinite(disturbance)) || any(disturbance < 0)
+        error('mvst:pos:gaindata','Disturbance matrices Ec, Ed, Fc and Fd must be nonnegative.');
+    end
 end
 
 function K = gainrow(U, lam, th, thv, m)

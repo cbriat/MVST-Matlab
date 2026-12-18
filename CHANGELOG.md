@@ -3,6 +3,57 @@
 All notable changes to the Matrix-Valued Systems Toolbox (MVST) are documented
 here. The project follows [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- The continuous-time optimal control solvers include Poisson state
+  resets, test the input block and check the integration endpoint.
+  Infinite-horizon calculations verify closed-loop second-moment stability.
+- `mvst_solve_average` uses absorption probabilities when the Markov
+  chain has several closed classes.
+- The deterministic continuous-time gain search scales the Hamiltonian
+  and requires a successful upper-bound test before bisection.
+- Static continuous-time gain synthesis for positive systems accepts
+  `Dw` for disturbance feedthrough and rejects nonzero `Dc`.
+- Timer-dependent positive synthesis enforces entrywise output positivity,
+  distinguishes disturbance and control dimensions and checks solver status.
+- Switched positive systems use the switch inequality appropriate to
+  each norm. The gain routines include direct feedthrough in every mode.
+- The Poisson gain calculation includes disturbance diffusion even when
+  there is no state diffusion.
+- Sampled-data games use held controls. Constant continuous-time games
+  use the stabilizing algebraic Riccati solution. Time-varying continuous-time
+  results refer to the specified finite horizon.
+- Periodic covariance calculations check stability, integrate the output
+  variance and bound the peak between samples.
+- Both discrete-time passivity methods check the storage in the original
+  discrete-time inequality after the bilinear transformation.
+- `mvst_stability` includes every scheduled reset channel and retains
+  spontaneous jumps in the flow between resets.
+- Sampled-data stabilization uses the state reset and the cross weight.
+  Check `res.info.converged` for the Riccati iteration and
+  `res.check.stable` for the closed loop.
+- The switched minimum dwell-time test imposes the flow inequality with
+  zero timer derivative after the minimum dwell-time. The positive-system
+  test for a maximum dwell-time uses the transition between pre-jump states.
+- Added `tstabilityresets` and updated the installation and testing instructions.
+
+- The continuous-time, Markov jump, switched and Poisson steering solvers
+  check the input block and recompute the final gap. Both integrations
+  restart at each switch. The object interface uses the specified resets
+  and Poisson rates. Steering excludes additive forcing. The examples use
+  zero additive forcing independently of the average-cost examples.
+- For minimum dwell-time, `mvst_dissyn_sos` evaluates the storage matrix
+  and the feedback gain at the minimum dwell-time for all later times.
+
+- Sampled-data covariance steering now checks positive definiteness of the
+  input block at every sample for constant and time-varying drifts. It
+  rejects incomplete integrations and reports failure if the final
+  covariance misses the requested tolerance. The result includes the
+  smallest eigenvalue at each sample in `res.pivots`.
+- `mvst.System.sampled(...).steer(...)` now uses the sampled-data equations.
+  The Newton solver can use a one-sided difference near the boundary of
+  the admissible multipliers.
+
 ## 1.0.0-rc1 (2026-10-27)
 
 First release candidate. Companion toolbox of the monograph *Linear Hermitian

@@ -133,7 +133,27 @@ closed-loop stable=1
 `res.K` is the gain (a matrix for single-mode classes, a cell of gains for the
 multi-mode classes), `res.P` the Riccati solution $P$, `res.closedloop` the
 autonomous closed-loop struct fed to the check, and `res.check` the stability
-result on it (its `.margin` is the certified second-moment abscissa).
+result. For sampled-data systems, the reset and the control update are
+
+$$
+x(t_k^+) = Jx(t_k^-),\qquad u(t_k^+) = Kx(t_k^-).
+$$
+
+Let $P$ denote the value matrix immediately after a sample, partitioned
+according to the state and the held input. When $P_{uu}$ is positive
+definite, the gain and the state block immediately before a sample are
+
+$$
+K=-P_{uu}^{-1}P_{ux}J,\qquad
+P_{xx}^- = J^*(P_{xx}-P_{xu}P_{uu}^{-1}P_{ux})J.
+$$
+
+The direct call to `mvst_igre_periodic_sd` accepts `opts.J` and `opts.S`
+for the state reset and the cross weight. Their defaults are the identity
+and zero, respectively. With `S.stabilize()` the two matrices come from
+the model. Check `res.info.converged` for convergence of the iteration.
+The field `res.check.stable` reports the separate stability test on the
+augmented system. Its margin is the logarithm of the spectral radius.
 
 ### Markov-jump system
 
@@ -148,9 +168,8 @@ fprintf('closed-loop stable=%d\n', r.check.stable);
 closed-loop stable=1
 ```
 
-The discrete-time (`dt`, `dtmjls`) and the dwell-time-constrained impulsive
-designs are handled by the SOS engine below, which `S.stabilize` deliberately
-does not duplicate.
+For impulsive systems the SOS program uses the specified scheduled
+and spontaneous jumps. The result includes the feasibility flag `res.feas`.
 
 ## Case study: the mean-square stabilizability limit
 

@@ -107,6 +107,16 @@ w.num('StabRateSosRhoJ',   rhoJ);
 w.num('StabRateSosTstar',  Tstar);
 w.num('StabRateSosTbar',   TbarH);
 w.num('StabRateSosRho',    rhoH);
+% sweep values (Short book, table tab:stab:ratesos; added 2026-11-29): the
+% maximum dwell-times Tsweep(i), the certified contractions rhoStar(i), and
+% the exact monodromy radii rhoExact(i), indexed by words (letters-only rule)
+idxw = {'One','Two','Three','Four','Five','Six','Seven','Eight','Nine','Ten'};
+assert(numel(Tsweep) == numel(idxw), 'sweep length must match the word index');
+for i = 1:numel(Tsweep)
+    w.num(['StabRateSosSweepTbar'  idxw{i}], Tsweep(i));
+    w.num(['StabRateSosSweepRho'   idxw{i}], rhoStar(i));
+    w.num(['StabRateSosSweepExact' idxw{i}], rhoExact(i));
+end
 w.close();
 fprintf('   wrote stab_rate_sos_combined.pdf and data/stab_rate_sos.tex\n');
 end

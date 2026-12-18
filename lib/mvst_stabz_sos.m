@@ -48,6 +48,11 @@ function res = mvst_stabz_sos(sys, dwell, opts)
 
 if nargin < 3; opts = struct(); end
 oo = mvst_opts(opts);
+if isfield(sys,'modes') && isscalar(sys.modes)
+    md = sys.modes{1};
+    md.J = mvst_getf(sys,'J',mvst_getf(md,'J',[]));
+    sys = md;
+end
 if ~isfield(sys,'A0'); sys = mvst_torich(sys); end
 n = size(sys.A0,1);
 if ~isfield(sys,'B0')||isempty(sys.B0); sys.B0 = zeros(n,0); end
@@ -147,7 +152,9 @@ UJv = zeros(m,n); if p >0; UJv = sosgetsol(prog, UJ); end
 res.type  = dwell.type;
 res.slack = sval;
 res.feas  = sval > tol;
-res.Kfun  = @(tau) evalmat(Uv,th,tau/T,m,n) / evalmat(Yv,th,tau/T,n,n);
+theta = @(tau) tau/T;
+if strcmp(dwell.type,'minimum'); theta = @(tau) min(tau/T,1); end
+res.Kfun  = @(tau) evalmat(Uv,th,theta(tau),m,n) / evalmat(Yv,th,theta(tau),n,n);
 res.Kf    = zeros(m,n); if pf>0; res.Kf = evalmat(Ufv,th,0,m,n)/evalmat(Yv,th,0,n,n); end
 res.KJ    = zeros(m,n); if p >0; res.KJ = evalmat(UJv,th,1,m,n)/evalmat(Yv,th,1,n,n); end
 res.info  = struct('Y',Yv,'U',Uv,'Uf',Ufv,'UJ',UJv,'T',T,'deg',deg);
@@ -165,6 +172,11 @@ Zrow=[];Zcol=[]; for r=1:pf; Z=sys.Jf(:,:,r)*Y+sys.BJf(:,:,r)*Uf; Zrow=[Zrow,lam
 P = [ P11, Vrow ; Vcol, -blkdiagrep(Y,q) ];
 if pf > 0
     D = blkdiaglam(Y, lamf);
+    if q == 0
+        % Poisson jumps without a Brownian diffusion.
+        P = [P11, Zrow; Zcol, -D];
+        return
+    end
     zt = zeros(q*n, pf*n);
     P = [ P11, Vrow, Zrow ; Vcol, -blkdiagrep(Y,q), zt ; Zcol, zt.', -D ];
 end

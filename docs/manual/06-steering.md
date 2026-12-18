@@ -42,40 +42,25 @@ $$
 \qquad \Sigma(0) = \Sigma_0 .
 $$
 
-**Reachability.** The classical controllability Gramian below is only the
-noiseless, vector-state **intuition**: the true reachability object here is
-operator-valued (the reachable set of the matrix covariance flow), not a single
-Gramian matrix. As a special-case guide, for the noiseless controllable model
-the reachable set is governed by the controllability Gramian
+**Reachability.** Controllability of the pair `(A,B)` alone does not imply
+that every target covariance is reachable. For instance, in the absence
+of additive forcing, the zero initial covariance remains zero under every
+bounded linear state feedback.
 
-$$
-W_c(T) = \int_0^T e^{A t} B B^{*} e^{A^{*} t}\,\mathrm{d}t \succ 0 .
-$$
-
-When `(A,B)` is controllable, `W_c(T) > 0` for every `T > 0` and a large family
-of targets `Sigma_f` is reachable; targets that are "too small" relative to the
-process noise, or that ask for contraction faster than the input authority
-allows, sit outside the feasible set and no exact steering law exists. Because
-the underlying object is operator-valued, reachability is in practice confirmed by
-**convergence of the solver** rather than by forming `W_c(T)` explicitly.
-
-**The feedback construction.** Steering is solved as a two-point boundary-value
-problem. It minimizes the control energy $\int_0^T u^{*} R u\,\mathrm{d}t$
-subject to the boundary covariances, so `R = R^* > 0` is the **control weight**
-of that underlying minimum-energy cost. A symmetric terminal multiplier `M` seeds
-the **backward** generalized Riccati equation
+**The feedback construction.** For zero state and cross weights, we minimize
+the expected control energy subject to the two covariance constraints.
+For a symmetric multiplier `M`, the backward Riccati equation is
 
 $$
 -\dot P = \operatorname{He}(A^{*}P) + \sum_l A_l^{*} P A_l
-   - \big(P B + \textstyle\sum_l A_l^{*}P B_l\big) \Theta^{-1} 
+   - \big(P B + \textstyle\sum_l A_l^{*}P B_l\big) \Theta^{-1}
      \big(P B + \textstyle\sum_l A_l^{*}P B_l\big)^{*} ,
 \qquad P(T) = M ,
 $$
 
-with the **noise-weighted** control term
-$\Theta = R + \sum_l B_l^{*} P B_l$: the engine `mvst_ric_ct` inverts exactly
-this $\Theta$, not the bare `R`, so that the input-multiplicative channels raise
-the effective control weight. The equation produces the time-varying gain
+where the input block must be positive definite. The terminal multiplier
+may be indefinite. Hence, positive definiteness of `R` alone does not
+suffice. The corresponding gain is given by
 
 $$
 K(t) = -\Theta^{-1}\big(B^{*}P(t) + \textstyle\sum_l B_l^{*}P(t)A_l\big) ,
@@ -83,9 +68,9 @@ K(t) = -\Theta^{-1}\big(B^{*}P(t) + \textstyle\sum_l B_l^{*}P(t)A_l\big) ,
 \Theta = R + \textstyle\sum_l B_l^{*}P(t)B_l .
 $$
 
-The state term is displayed here in its **minimum-energy specialization** (no
-state penalty); the engine reads the mode's cost `md.Q` and adds it to the state
-block when present.
+For general weights, add $Q$ to the right-hand side of the Riccati
+equation and $S$ to $PB+\sum_l A_l^*PB_l$. Add $S^*$ to the corresponding
+factor in the gain.
 
 The gain is then propagated **forward** through the closed-loop Lyapunov flow
 above to obtain `Sigma(T; M)`. The steering law is the multiplier `M` at which
@@ -95,11 +80,10 @@ $$
 \Phi(M) := \Sigma(T; M) - \Sigma_f = 0 .
 $$
 
-This root-finding map `M -> Sigma(T; M)` is the forward-backward (FB) structure;
-its Jacobian is dense and the map is nonlinear, so the toolbox solves
-`Phi(M) = 0` by a **damped Newton iteration**. **Standing assumptions:** `(A,B)`
-controllable (or stabilizable with `Sigma_f` in the reachable set), `Sigma_0`
-and `Sigma_f` Hermitian positive semidefinite, `R > 0`.
+The solver uses a damped Newton iteration. The gap is the Euclidean norm
+of the upper triangular entries of the terminal covariance error, including
+the diagonal. The initial and target covariances must be real, symmetric
+and positive semidefinite. The equations exclude additive forcing.
 
 ## `S.steer`
 
@@ -121,7 +105,7 @@ fprintf('Sigma(0) =\n'); disp(r.Sigma(:,:,1));
 fprintf('Sigma(T) =\n'); disp(r.Sigma(:,:,end));
 ```
 ```
-iters=8  final gap=2.218e-08  class=ct
+iters=7  final gap=1.975e-11  class=ct
 Sigma(0) =
      1     0
      0     1
@@ -130,7 +114,7 @@ Sigma(T) =
          0    0.5000
 ```
 
-Newton converges in 8 iterations to a terminal gap of about 2e-8, and the final
+Newton converges in 7 iterations to a terminal gap of about 2e-11, and the final
 covariance is the requested `0.5 I`.
 
 Result fields: `res.M` (optimal terminal multiplier), `res.t` and `res.Sigma`
@@ -140,16 +124,13 @@ object, shape depending on class), `res.res` (final gap norm), `res.iters`, and
 
 ## Worked case study: an anisotropic target and the covariance trajectory
 
-The isotropic example above hides the interesting behaviour, because the two
+The isotropic example above hides the interesting behavior, because the two
 axes move together. This case study steers a non-normal, weakly damped diffusion
 to an **anisotropic, correlated** target and inspects the whole covariance path.
 The target has off-diagonal correlation and eigenvalues `0.19` and `0.51`, so
 the two principal axes must contract by different amounts.
 
-The default Newton seed `M0 = 0` is isotropic and can stall on a hard,
-anisotropic target (the trial step drives the backward Riccati into finite
-escape and the line search stalls); a seed in the solution basin restores
-convergence, so `OPTS.M0` is set here.
+Here we take the initial multiplier equal to `-0.5*eye(2)`.
 
 ```matlab
 S  = mvst.System.ct([-0.5 1; 0 -0.5], eye(2), 'X0', eye(2));
@@ -162,22 +143,18 @@ fprintf('Sigma(T) =\n'); disp(r.Sigma(:,:,end));
 fprintf('||Sigma(T) - Xf|| = %.3e\n', norm(r.Sigma(:,:,end)-Xf,'fro'));
 ```
 ```
-iters=13  final gap=9.182e-08  class=ct
+iters=13  final gap=5.802e-11  class=ct
 Sigma(0) eig = [1 1]
 Sigma(T) eig = [0.1919 0.5081]
 Sigma(T) =
     0.4000    0.1500
     0.1500    0.3000
-||Sigma(T) - Xf|| = 1.179e-07
+||Sigma(T) - Xf|| = 6.277e-11
 ```
 
-Interpretation of the run: the covariance starts isotropic (both eigenvalues `1`), and by
-`t = T` it has been shaped into the requested correlated target, with the two
-principal axes now at `0.19` and `0.51`. The terminal covariance reproduces
-`Xf` to a Frobenius error of 1.2e-7, and the damped Newton needs 13 iterations
-(more than the isotropic case, as expected for the harder off-diagonal target).
-The full trajectory `r.Sigma` is available for plotting; the companion helpers
-below draw it.
+The eigenvalues of the covariance change from 1 and 1 to approximately
+0.19 and 0.51. The Frobenius norm counts both off-diagonal entries,
+whereas the Newton iteration counts each symmetric pair once.
 
 ## Other classes and hard targets
 
@@ -186,10 +163,8 @@ and `poisson` are supported, with time-varying variants detected automatically
 when a drift is a function handle. Pass options through the fourth argument:
 
 - `OPTS.X0`: initial covariance (required for `switched`, `sd`, `poisson`);
-- `OPTS.M0`: initial Newton multiplier. As the worked example shows, for hard
-  targets the default `M0 = 0` can leave the damped Newton stranded at a large
-  terminal gap; an `M0` in the solution basin restores quadratic convergence.
-  The sampled-data and Poissonian-jump steering examples set it for this reason;
+- `OPTS.M0` sets the initial Newton multiplier. The default is zero. For a
+  difficult target, an initial estimate near the solution can improve convergence.
 - `OPTS.tol` (default 1e-7) and `OPTS.maxit` (default 60).
 
 The companion figure helpers `mvst_steer_ellipse` and `mvst_steer_components`
@@ -197,3 +172,51 @@ draw the book's steering figures from a `res` struct: the first plots the
 covariance confidence ellipses at start, middle, and end, the second plots the
 individual covariance entries against time. Steering uses only base MATLAB (no
 SDP backend).
+
+For switched systems, the modes occur in the specified order, cyclically,
+with the same dwell-time `Td`. The solver restarts both integrations at
+each interior switch. For a common reset matrix $J$, one has
+
+$$
+\Sigma(t_k^+) = J\Sigma(t_k^-)J^*, \qquad P(t_k^-) = J^*P(t_k^+)J.
+$$
+
+There is no reset at the terminal time. For Markov jump systems, the
+initial covariance of mode $i$ is weighted by its probability `pi0(i)`.
+The terminal constraint applies to the sum over all modes. For Poisson
+jumps, each channel contributes its rate times the difference between
+the covariance after and before the jump.
+
+## Sampled-data steering
+
+The input is zero until the first sample. The solver updates it at the
+strictly interior sampling instants. The terminal constraint applies to the
+state covariance, so the terminal matrix for the augmented state is
+`blkdiag(M,zeros(m))`. The calculation excludes additive forcing.
+
+For example, consider the scalar integrator with unit sampling period, unit
+input weight and zero state weight. The only update occurs at time 1.
+
+```matlab
+S = mvst.System.sampled(0,1,1,1);
+r = S.steer(0.25,2,struct('X0',1));
+disp([r.M, r.K{1}, r.pivots(1)])
+```
+
+The result is approximately `[1, -0.5, 2]`. Both gains −0.5 and −1.5 give
+the requested terminal covariance since $(1+K)^2=0.25$. Their costs are
+0.25 and 2.25, respectively. The second gain corresponds to $M=-3$, for
+which the coefficient $1+M$ of the squared input is negative.
+
+In general, let $P_{uu}$ denote the input block of the backward Riccati
+solution just after a sample. The solver requires this block to be positive
+definite at every sample. It uses a Cholesky factorization to compute the
+gain. The vector `r.pivots` gives the smallest eigenvalue of each block in
+chronological order. Singular blocks are outside the scope of this solver.
+
+The search rejects a trial multiplier if a block fails this test or an
+integration stops early. If a nonzero initial multiplier fails, the solver
+issues `mvst:steer:restart` and tries zero. If no admissible starting point
+is found or the final gap fails the tolerance test, the call raises an error.
+Failure of this numerical search does not establish that the target is
+unreachable.

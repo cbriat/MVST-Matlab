@@ -1,16 +1,13 @@
 function [gstar, P0, info] = mvst_game_gamma_ct_mjls(Ac, Bu, Bw, Q, Ru, Pig, Tlong, Chan, Dwc, rtol, threl)
-%MVST_GAME_GAMMA_CT_MJLS  Exact coupled critical level of the MJLS game.
+%MVST_GAME_GAMMA_CT_MJLS  Coupled game estimate over a finite horizon.
 %   [GSTAR,P0] = MVST_GAME_GAMMA_CT_MJLS(AC,BU,BW,Q,RU,PIG,TLONG) returns
 %   the smallest disturbance level gamma for which the COUPLED
 %   state-feedback game (HJI) Riccati equations
 %     -Pdot_i = Ai'Pi + Pi Ai + sum_j PIG(i,j) Pj + Q
 %               - Pi Bu Ru^{-1} Bu' Pi + (1/gamma^2) Pi Bw Bw' Pi
 %   admit a bounded solution (backward integration over [0,TLONG] from
-%   P_i(T)=0, finite escape <=> the maximizer wins).  P0 is a 1 x M cell
-%   of the settled duals P_i(0) at the returned level (evaluated at the
-%   last feasible bisection point).  This is the exact critical level of
-%   the coupled game; it may be larger or smaller than the worst-mode
-%   level max_i gamma*_i.
+%   P_i(T)=0). P0 is a 1 x M cell of the matrices P_i(0) at the returned
+%   level. This finite-horizon test alone gives no infinite-horizon guarantee.
 %
 %   [...] = MVST_GAME_GAMMA_CT_MJLS(...,CHAN,DWC) adds the per-mode Brownian
 %   diffusion channels CHAN (1 x M cell, mode i a 1 x q cell / n x n x q array of

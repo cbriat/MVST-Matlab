@@ -17,18 +17,21 @@ if ~isstruct(md) || ~isfield(md, 'A')
 end
 if nargin < 4 || isempty(reltol); reltol = 1e-8; end
 if nargin < 3 || isempty(Pterm);  Pterm  = zeros(md.n); end
+validateattributes(T,{'numeric'},{'scalar','real','finite','positive'});
+validateattributes(reltol,{'numeric'},{'scalar','real','finite','positive'});
 n = md.n;
 if ~isequal(size(Pterm), [n n])
     error('mvst:dre_ct:dim', 'PTERM must be %d x %d to match the mode.', n, n);
 end
 odefun = @(tt,pv) reshape(-mvst_ric_ct(reshape(pv,n,n), md), [], 1);
-% The norm-cap event stops cleanly on finite escape (e.g. an indefinite
-% terminal condition tried by a steering Newton step) instead of grinding
-% the step size down and spamming integration-tolerance warnings; callers
-% see a truncated, clearly wrong trajectory and reject the step.
-opts = odeset('RelTol', reltol, 'AbsTol', reltol*1e-2, ...
-              'Events', @(tt,pv) mvst_odecap(pv, 1e8));
-[ts, Pv] = ode45(odefun, [T 0], Pterm(:), opts);
+% A large finite value is possible even for a linear equation. Stop only
+% to avoid overflow and require integration over the whole horizon.
+opts = odeset('RelTol',reltol,'AbsTol',reltol*1e-2, ...
+              'Events',@(tt,pv) mvst_odecap(pv,1e100));
+[ts,Pv,te] = ode45(odefun,[T 0],Pterm(:),opts);
+if ~isempty(te) || ts(end)~=0 || any(~isfinite(Pv(:)))
+    error('mvst:dre_ct:incomplete','The backward integration did not reach time zero with finite data.');
+end
 [t, idx] = sort(ts);  Pv = Pv(idx,:);
 Pt = zeros(n,n,numel(t));
 Kt = zeros(md.m,n,numel(t));

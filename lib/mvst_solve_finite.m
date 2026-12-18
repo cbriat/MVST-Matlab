@@ -3,7 +3,9 @@ function res = mvst_solve_finite(sys, T, opts)
 %   RES = MVST_SOLVE_FINITE(SYS,T) solves the finite-horizon problem on
 %   [0,T] by integrating the (coupled) differential I-GRE backward from
 %   P(T)=ZT.  Works for a single mode and for a Markov-jump system
-%   (SYS.Pi the generator coupling the modes).
+%   (SYS.Pi the generator coupling the modes). State resets at Poisson
+%   times use .Jf and .lamf in each mode. The input block must remain
+%   positive definite. Additive noise .W is reserved for the average cost.
 %
 %   Single mode (M=1) -> RES has fields:
 %       .t  (times),  .P (n x n x nt),  .K (m x n x nt),
@@ -21,7 +23,7 @@ if ~isstruct(sys) || ~isfield(sys, 'modes')
     error('mvst:solve_finite:sys', ...
         'SYS must be a thin system struct with a .modes cell (see MVST_SYSTEM).');
 end
-if ~(isscalar(T) && isreal(T) && T > 0)
+if ~(isscalar(T) && isreal(T) && isfinite(T) && T > 0)
     error('mvst:solve_finite:horizon', 'T must be a positive scalar.');
 end
 M  = numel(sys.modes);
@@ -41,13 +43,13 @@ end
 Pi  = mvst_getf(sys,'Pi',zeros(M));
 pi0 = mvst_getf(sys,'pi0',[1 zeros(1,M-1)]);
 odefun = @(tt,pv) coupled_rhs(pv, sys, Pi, n, M);
-% Norm-cap event: stop cleanly on finite escape (bad terminal multiplier
-% during a steering Newton line search) instead of raising step-size
-% warnings; the truncated trajectory yields a rejected Newton step.
 oo = odeset('RelTol',rt,'AbsTol',rt*1e-2, ...
-            'Events',@(tt,pv) mvst_odecap(pv, 1e8));
+            'Events',@(tt,pv) mvst_odecap(pv,1e100));
 y0 = repmat(ZT(:), M, 1);
-[ts, Y] = ode45(odefun, [T 0], y0, oo);
+[ts,Y,te] = ode45(odefun,[T 0],y0,oo);
+if ~isempty(te) || ts(end)~=0 || any(~isfinite(Y(:)))
+    error('mvst:solve_finite:incomplete','The coupled integration did not reach time zero with finite data.');
+end
 [t, idx] = sort(ts); Y = Y(idx,:);
 nt = numel(t);
 P = cell(1,M); K = cell(1,M); P0 = cell(1,M); K0 = cell(1,M);

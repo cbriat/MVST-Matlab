@@ -8,7 +8,7 @@
 %  the generic wrapper MVST_STEER (class 'switched').
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); D = ex_data();
+mvst_latexdefaults(); D = ex_steer_data();
 Td = D.sw.Tdwell; T = 4.0;
 X0 = [3 0;0 0.5]; Xf = [1.0 0;0 1.6];
 

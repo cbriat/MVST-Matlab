@@ -3,7 +3,7 @@
 The Matrix-Valued Systems Toolbox (MVST) is the companion MATLAB toolbox for the monograph **_Linear Hermitian
 Matrix-Valued Dynamical Systems_** by Corentin Briat. It is a reusable solver
 library for the analysis and synthesis of linear matrix-valued (impulsive and
-stochastic) dynamical systems, covering the book's chapters end to end:
+stochastic) dynamical systems, with routines for the following problems.
 
 - **stability and stabilization** (exact mean-square analysis, state-feedback
   synthesis, dwell-time-constrained design),
@@ -18,7 +18,7 @@ stochastic) dynamical systems, covering the book's chapters end to end:
 - **higher-order systems**.
 
 - **routed H-infinity norm and passivity** (`S.hinfnorm()`, `S.passivity()`):
-  uniform result structs with certificates and indices; exact imaginary-axis
+  result structures with certificates and indices, imaginary-axis
   Hamiltonian tests for CT and DT LTI systems, the DT and DT-MJLS classes, a
   converged (adaptive) sampled-data gain, and the book's single input-strict
   passivity index convention (supply `He(w'z) - nu|w|^2`),
@@ -30,25 +30,60 @@ The system classes handled are the continuous-time diffusion, the Markov-jump
 linear system (MJLS), the sampled-data / impulsive system, the Poissonian-jump
 diffusion, and the dwell-time switched system.
 
-The release-facing surface is the `+mvst` package (`mvst.System`,
+The main interface is the `+mvst` package (`mvst.System`,
 `mvst.Options`, `mvst.solvercheck`); every legacy engine remains available as a
 `mvst_*` function in `lib/`.
 
+## Scope of the current release candidate
+
+The stability test for switched systems uses a prescribed periodic sequence.
+For a minimum dwell-time, use `mvst_stab_sos_modes` with `type` set to
+`switched`. An infeasible polynomial test does not prove instability.
+
+For constant continuous-time games, `mvst_game_gamma` checks the
+algebraic Riccati equation and stability. For sampled-data games, supply
+`Tbar` or `Tp`. The control is held between samples. The manual gives
+the assumptions and numerical checks for each case. A finite-horizon
+shooting calculation alone cannot certify an infinite-horizon gain.
+
+For periodic covariance measures, `mvst_perf` checks the period map
+and computes the mean power by matrix exponentiation. For peak values,
+check `peakConverged` and the lower and upper bounds in the result.
+
+The continuous-time Riccati solvers include Poisson state resets.
+They require a positive definite input block. An incomplete integration
+or an unverified stabilizing solution raises an error. With several
+closed Markov classes, `ocaverage` uses the initial mode probabilities
+to compute the expected average rate.
+
+For deterministic continuous-time gains, the Hamiltonian test requires
+a Hurwitz drift. For positive systems with timer-dependent feedback,
+check `res.feas` and `res.info.certified`. The gain inequalities alone
+need not imply exponential stability.
+
+For static continuous-time gain synthesis, `mvst_pos_stabilize` requires
+zero control feedthrough (`Dc`). For the disturbance feedthrough, the
+routine uses the first nonempty field in the list `Fc`, `F`, `Dw` for
+L-infinity state feedback and in the list `Fz`, `Dw` for L1 output
+injection. The default is the zero matrix.
+
 ## Documentation
 
-The full user manual (author-ordered, one chapter per problem, with runnable
-examples) is in [`docs/manual/index.md`](docs/manual/index.md). A typeset PDF of
+The [user manual](docs/manual/index.md) contains worked examples. A PDF of
 the same manual is at [`docs/latex/mvst_manual.pdf`](docs/latex/mvst_manual.pdf).
 
 ## Quick start
 
-From the `matlab/` directory, put the library on the path with the setup
-helper (it adds `lib/`, `bookutil/`, `tests/`, the `+mvst` package parent, and the bundled
-solvers under `thirdparty/`, and prints the solver doctor report):
+Start MATLAB in the folder containing `mvst_setup.m`. Run the following
+command once per session to add the toolbox and check the available solvers.
 
 ```matlab
-run('mvst_setup.m')          % or simply:  mvst_setup
+mvst_setup
 ```
+
+The example below uses base MATLAB. Before using SeDuMi for the first time, run `install_sedumi` in `thirdparty/sedumi/`
+and return to the toolbox folder. A compiler is required if MATLAB
+binaries for the current platform are absent.
 
 `mvst_setup` accepts `'examples', true` to also add `examples/`, and
 `'quiet', true` to skip the doctor report. The toolbox version is available as
@@ -59,8 +94,10 @@ Then build a continuous-time system and compute its L2 gain and stability:
 ```matlab
 A = [-1 0.5; 0 -2];
 S = mvst.System.ct(A, zeros(2,0), 'Bw', [1;0], 'C', [1 0]);  % dx = A x + Bw w, z = C x
-g  = S.l2gain().gamma;      % exact (mean-square) L2 gain
-ok = S.stability().stable;  % exact mean-square stability
+gain = S.l2gain();
+g = gain.gamma;
+stability = S.stability();
+ok = stability.stable;
 fprintf('L2 gain = %.4f, stable = %d\n', g, ok);   % -> L2 gain = 1.0000, stable = 1
 
 h = S.hinfnorm();           % uniform struct: gamma, certificate, class, method, diagnostics
@@ -127,14 +164,14 @@ functions; `Contents.m` (`help` on the toolbox folder) lists all of them.
 SOSTOOLS, SeDuMi, SDPT3, and sosnosdp are shipped in `thirdparty/`,
 each as an unmodified snapshot of the upstream release in its own subfolder
 `thirdparty/<solver>/`, together with its own license file. `mvst_setup` adds
-whatever is present there, so installation is one step. To use a newer version
+the available components to the path. To use a newer version
 or your own installation, replace or delete the subfolder: `mvst_setup` and
 `mvst.solvercheck` discover what is available. The component list, versions,
 and licenses are in [`THIRD-PARTY.md`](THIRD-PARTY.md) and
 [`thirdparty/VERSIONS.md`](thirdparty/VERSIONS.md). SDPT3 ships without compiled
 MEX files: run `install_sdpt3` once (from `thirdparty/sdpt3/`) before selecting it.
-SeDuMi runs from its MATLAB source, but fast solving needs its platform-specific
-MEX files (not tracked in git): run `install_sedumi` once (from `thirdparty/sedumi/`).
+SeDuMi requires platform-specific MEX files. Run `install_sedumi` once in
+`thirdparty/sedumi/` before using SeDuMi. Git excludes these binaries.
 `mvst.solvercheck` prints this hint when a solver is found but does not solve.
 
 YALMIP is not bundled. If you use it (legacy engine paths), please cite it (J. Löfberg, "YALMIP: A toolbox for modeling
@@ -165,30 +202,29 @@ and optimization in MATLAB", CACSD 2004), as its license requests.
 When an example script is run, vector PDFs (white background, black text, so exports are correct even in dark
 mode) are written to `figures/` under the current folder (or to the folder named
 by the environment variable `MVST_FIGDIR`, see `mvst_figdir`), and the LaTeX data
-macros the book `\input`s are written to its `data/` subfolder. The SOS/SDP examples require an SDP solver on
-the path; the rest need only base MATLAB.
+macros the book `\input`s are written to its `data/` subfolder. The requirements for the optimization examples are listed above.
 
 ## Testing
 
-One consolidated entry point runs every unit-test suite, prints a
-PASS/FAIL/SKIPPED summary, and exits nonzero only if a test fails (tests that
-need a solver not on the path are reported as SKIPPED):
+Run the tests from the folder containing `mvst_setup.m` after installing
+the required solvers.
 
 ```matlab
-cd tests; run_all_tests
+mvst_setup('examples',true)
+run_all_tests
 ```
 
-or from the shell:
+The equivalent shell command is
 
 ```
-matlab -batch "cd tests; run_all_tests"
+matlab -batch "mvst_setup('examples',true); run_all_tests"
 ```
 
-The battery has 26 classdef `matlab.unittest` suites (about 250 tests; a full run
-takes a few minutes), all auto-discovered so a new `t*.m` `TestCase` is
-picked up without editing the harness. The development tree additionally
-carries a golden-data regression harness tied to the book's figure data; it is
-not part of the release battery. Individual suites can be run with `runtests('tpos')` etc.
+The runner discovers all `matlab.unittest` suites. A failed test gives a
+nonzero exit code. The summary lists skipped tests separately. Four
+comparisons require YALMIP. Two require reference data from the book.
+For the tests on resets and dwell-time conditions, use
+`runtests('tstabilityresets')` after setup.
 
 ## License
 

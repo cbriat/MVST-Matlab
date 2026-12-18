@@ -34,12 +34,11 @@ function res = mvst_stab_sos_modes(sys, dwell, opts)
 %                    the off-diagonal coupling carries J^* (.) J.
 %        'switched' = minimum-dwell-time SWITCHED analysis, mode-indexed timer
 %                    certificates P_i(theta), theta = tau/Tbar in [0,1], with the
-%                    all-pairs switch conditions P_j(0) - rho P_i(1) <= -slack I
-%                    (reset J on the switch; identity by default).  This is the
-%                    mode-indexed timer test that a single-certificate program
-%                    cannot express; feasible iff Tbar exceeds the minimum
-%                    dwell-time, cross-checked by the exact switching monodromy.)
-%    .Tbar  scalar (switched)                 dwell interval length.
+%                    switch conditions J'*P_j(0)*J - rho P_i(1) <= -slack I
+%                    (identity reset by default). The
+%                    flow inequality also holds at the minimum dwell-time
+%                    with zero timer derivative. Feasibility is sufficient.
+%    .Tbar  scalar (switched)                 minimum dwell-time.
 %    .deg   timer polynomial degree of P_i (switched; default 4).
 %    .alpha,.rho  guaranteed hybrid rate (defaults 0, 1), at the COVARIANCE
 %           level: the certified state decays as X ~ e^{-alpha t} rho^kappa, so
@@ -59,7 +58,8 @@ function res = mvst_stab_sos_modes(sys, dwell, opts)
 %               + Pi(i,i) P_i + sum_{j!=i} Pi(i,j) J^*P_j J <= -slack I.
 %    switched flow (per mode i, on [0,1] via theta(1-theta) multiplier):
 %               (1/Tbar)P_i' + A_i^*P_i + P_i A_i + sum_l Ac_{il}^*P_i Ac_{il}
-%               + aP_i <= -slack I;   bounds 0 <= P_i <= I on [0,1];
+%               + aP_i <= -slack I;   bounds 1e-3 I <= P_i <= I on [0,1];
+%             for tau >= Tbar use P_i(1) and omit the derivative term.
 %             switch (all ordered pairs i -> j != i):
 %               J^*P_j(0)J - rho P_i(1) <= -slack I.
 %
@@ -150,6 +150,7 @@ function res = solve_switched(sys, dwell, n, M, q, alpha, rho, tol, solver)
 % Minimum-dwell-time SWITCHED analysis: mode-indexed timer certificates
 % P_i(theta) on [0,1] (theta = tau/Tbar) with all-pairs switch conditions.
 T = dwell.Tbar;  deg = getf(dwell,'deg',4);
+validateattributes(T,{'numeric'},{'real','finite','scalar','positive'});
 pvar th; sl = dpvar('sl');
 prog = sosprogram(th);  prog = sosdecvar(prog, sl);
 gt = th*(1-th);
@@ -161,8 +162,11 @@ end
 % flow + positivity + normalization, per mode, on [0,1]
 for i = 1:M
     A = sys.A0(:,:,i);
-    Phi = (1/T)*diff(P{i},th) + A'*P{i} + P{i}*A + alpha*P{i};
+    Phi = A'*P{i} + P{i}*A + alpha*P{i};
     for l = 1:q; C = sys.Ac(:,:,l,i); Phi = Phi + C'*P{i}*C; end
+    % Beyond T the timer is constant. Keep diffusion and the flow rate.
+    prog = matsos(prog, -subs(Phi,th,1) - sl*eye(n));
+    Phi = Phi + diff(P{i},th)/T;
     [prog,S] = sospolymatrixvar(prog, monomials(th,0:deg), [n n], 'symmetric');
     prog = matsos(prog, -Phi - sl*eye(n) - gt*S);   prog = matsos(prog, S);
     [prog,Lo] = sospolymatrixvar(prog, monomials(th,0:deg), [n n], 'symmetric');
@@ -184,13 +188,16 @@ end
 
 prog = sossetobj(prog, -sl);
 o = mvst_sosopts(solver);
-prog = mvst_sossolve(prog, o);
+[prog, info] = mvst_sossolve(prog, o);
+if info.pinf || info.dinf || info.numerr >= 2
+    error('mvst:stab_sos_modes:solver','No reliable solution of the switched SOS program.');
+end
 
 sval = double(sosgetsol(prog, sl));
 Pv = cell(1,M);  Pfun = cell(1,M);
 for i = 1:M
     Pv{i} = sosgetsol(prog, P{i});
-    Pfun{i} = @(tau) evalmat(Pv{i}, th, tau/T, n);
+    Pfun{i} = @(tau) evalmat(Pv{i}, th, min(tau/T,1), n);
 end
 res.type = dwell.type;  res.slack = sval;  res.feas = sval > tol;
 res.Pi = Pv;  res.Pfun = Pfun;

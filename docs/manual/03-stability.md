@@ -88,23 +88,26 @@ $$\varrho(\mathcal{J})=\max\{|\lambda|:\lambda\in\lambda(\widetilde M_{\mathcal{
 
 ### Monodromy operators for dwell-time classes
 
-A dwell-time or periodic system alternates a jump-free flow of length $\theta$
-with a reset. The pre-jump samples $\zeta_k=X(t_k^{-})$ obey the discrete
-recursion $\zeta_{k+1}=\Psi_\theta(\zeta_k)$ with the **monodromy operator**
+Let $\mathcal{U}(\theta,0)$ denote the flow between two scheduled resets.
+For post-jump samples, the transition over an interval of length $\theta$ is
 
-$$\Psi_\theta=\mathcal{U}(\theta,0)\circ\mathcal{J},$$
+$$
+X(t_{k+1}^+) = \mathcal{J}(\mathcal{U}(\theta,0)X(t_k^+)),
+\qquad \mathcal{J}(X) = \sum_l J_l X J_l^* .
+$$
 
-where $\mathcal{U}(\theta,0)$ is the flow over one interval. For constant data the
-reduced monodromy matrix is the explicit product
+Each slice of `J` contributes one term. For a spontaneous jump
+with matrix $J_f$ and rate $\lambda$, add the following term to the flow generator.
 
-$$\widetilde M_{\mathcal{J}} e^{\widetilde M_{\mathcal{F}}\theta},$$
+$$
+\lambda(J_f X J_f^* - X).
+$$
 
-and stability is decided by its spectral radius. The order of the two factors is
-immaterial to the verdict: $\widetilde M_{\mathcal{J}}e^{\widetilde M_{\mathcal{F}}\theta}$
-and $e^{\widetilde M_{\mathcal{F}}\theta}\widetilde M_{\mathcal{J}}$ share the
-same spectrum (as $AB$ and $BA$ always do), so either product may be formed. This
-is the matrix `mvst_stability` forms for the dwell-time classes; crossing $\varrho=1$
-(log radius zero) marks the **critical dwell-time**.
+For constant data and a fixed period, `mvst_stability` tests the spectral
+radius of the product of the reset matrix in the lifted coordinates and
+the exponential of the lifted flow generator. For pre-jump samples the
+two factors occur in reverse order. The products have the same spectrum.
+The order matters when testing an inequality with a fixed vector.
 
 ### Dwell-time notions
 
@@ -326,7 +329,13 @@ feas=1  slack=5.000e-01
 
 `res.feas` is the feasibility flag and `res.slack` the certificate slack (a
 positive value here confirms a strictly feasible storage certificate). The
-product-cone variant `mvst_stab_sos_modes` handles multi-mode switched systems.
+product-cone variant `mvst_stab_sos_modes` handles switched systems.
+For a minimum dwell-time $\bar T$, the timer stops at $\bar T$.
+The flow inequality then holds with zero timer derivative, including
+the diffusion terms and the prescribed decay rate. The function
+`res.Pfun` for each mode evaluates the certificate at $\bar T$ for all later times.
+Feasibility gives a sufficient dwell-time. An exact threshold for a
+periodic signal need not coincide with this bound.
 
 This routine requires SOSTOOLS and an SDP backend (see
 [Getting started](01-getting-started.md)). The exact `S.stability` needs only

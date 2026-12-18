@@ -10,7 +10,7 @@
 %  live in the generic wrapper MVST_STEER (class 'mjls', time-varying path).
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); D = ex_data();
+mvst_latexdefaults(); D = ex_steer_data();
 base = D.mjls; n = base.n; m = base.m; Mn = base.M; T = 2.0;
 X0 = base.modes{1}.X0; Xf = [1.0 0;0 1.6];
 dA = [0 0; 1.5 0];                          % decaying drift perturbation

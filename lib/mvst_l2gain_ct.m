@@ -4,15 +4,16 @@ function gam = mvst_l2gain_ct(A, Bw, C, Dw, Cc, Dwc)
 %   H-infinity norm) of the LTI system
 %        xdot = A x + Bw w,   z = C x + Dw w,
 %   with A Hurwitz.  No Control System Toolbox is used: the test
-%   "gain <= gamma" is the standard Hamiltonian imaginary-eigenvalue
+%   "gain < gamma" is the standard Hamiltonian imaginary-eigenvalue
 %   test of the bounded-real lemma.
 %
 %   For a trial gamma > norm(Dw), with R = gamma^2 I - Dw'Dw (pos. def.),
 %        H = [ A + Bw R^{-1} Dw' C ,            Bw R^{-1} Bw'        ;
 %             -(C'C + C' Dw R^{-1} Dw' C) ,  -(A + Bw R^{-1} Dw' C)' ].
-%   The gain is <= gamma iff H has NO eigenvalue on the imaginary axis,
-%   i.e. no eigenvalue with |real part| < tol.  We bisect gamma on
-%   [norm(Dw)+1e-6, hi] (growing hi until feasible) to tolerance 1e-4.
+%   The gain is strictly below gamma iff H has no imaginary eigenvalue.
+%   The search starts at norm(Dw) and requires a feasible upper bound.
+%   It returns the tested upper endpoint to absolute tolerance 1e-4 or
+%   the precision of the endpoints. The eigenvalue test is numerical.
 %
 %   Works uniformly for SISO and MIMO via matrix operations.
 %
@@ -65,16 +66,9 @@ end
 if size(C,2) ~= size(A,1)
     error('mvst:l2gain_ct:dim', 'C must have %d columns to match A.', size(A,1));
 end
-% The Hamiltonian bounded-real test below is only valid for a Hurwitz A: the
-% H-infinity norm of a non-Hurwitz system is infinite, and the imaginary-axis
-% eigenvalue test would silently return a finite garbage value.  Reject such
-% input explicitly (behaviour change on ill-posed input only; every legitimate
-% caller feeds a stable A, as the synthesis validation gate enforces upstream).
-absc = max(real(eig(A)));
-if absc >= 0
-    error('mvst:l2gain_ct:unstable', ...
-        ['A must be Hurwitz for a finite L2-gain; spectral abscissa is ' ...
-         '%.4g >= 0 (the H-infinity norm is infinite).'], absc);
+% Internal stability is a hypothesis of the bounded-real test.
+if any(real(eig(A)) >= 0)
+    error('mvst:l2gain_ct:unstable','The deterministic gain test requires a Hurwitz matrix A.');
 end
 nz  = size(C,1);    % number of performance outputs z (rows of C, Dw)
 nw  = size(Bw,2);   % number of disturbance inputs w (cols of Bw, Dw)
@@ -90,52 +84,93 @@ if ~isequal(size(Dw), [nz nw])
         'DW must be %d x %d (rows of C by cols of BW); got %d x %d.', ...
         nz, nw, size(Dw,1), size(Dw,2));
 end
-tolImag = 1e-7;     % threshold on |Re(eig(H))| for "on the imaginary axis"
-tolBis  = 1e-4;     % bisection tolerance on gamma
-
-dnorm = norm(Dw);   % largest singular value of the feedthrough
-
-% Feasibility test: is the gain <= gamma ?
-    function ok = feasible(g)
-        if g <= dnorm
-            ok = false; return;
-        end
-        R = g^2*eye(nw) - Dw.'*Dw;        % nw x nw, must be pos. def.
-        [~,pchol] = chol((R+R.')/2);
-        if pchol ~= 0
-            ok = false; return;
-        end
-        RiDtC = R\(Dw.'*C);               % R^{-1} Dw' C   (nz x n)
-        Acl   = A + Bw*RiDtC;             % A + Bw R^{-1} Dw' C
-        H = [ Acl,                         Bw*(R\Bw.') ; ...
-             -(C.'*C + C.'*Dw*RiDtC),     -Acl.' ];
-        ev = eig(H);
-        ok = all(abs(real(ev)) >= tolImag);
-    end
-
-% Lower bound just above the feedthrough norm.
-lo = dnorm + 1e-6;
-
-% Grow an upper bound until it is feasible.
-hi = max(lo*2, 1.0);
-maxGrow = 60;
-for kk = 1:maxGrow
-    if feasible(hi); break; end
-    hi = hi*2;
-    if kk == maxGrow
-        warning('mvst:l2gain_ct:nohi', ...
-            'Could not bracket a feasible gamma; returning upper bound.');
-        gam = hi; return;
-    end
+tolBis = 1e-4;
+dnorm = norm(Dw);
+if ~any(Bw(:)) || ~any(C(:))
+    gam = dnorm;
+    return
 end
 
-% Bisection: keep hi feasible, lo infeasible.
-while (hi - lo) > tolBis
-    mid = 0.5*(lo + hi);
+% Use the frequency variable s/a. Normalize the input and output matrices
+% separately. In these coordinates G(a*s)/g = D + k*E*(s*I-A0)^(-1)*B,
+% where D = Dw/g and k = b*c/(a*g). Splitting off powers of two avoids
+% overflow in intermediate products when the units differ substantially.
+a = max(abs(A(:))); b = max(abs(Bw(:))); c = max(abs(C(:)));
+A0 = A/a; B = Bw/b; E = C/c;
+[fa,ea] = log2(a); [fb,eb] = log2(b); [fc,ec] = log2(c);
+
+    function ok = feasible(g)
+        ok = false;
+        if ~isfinite(g) || g <= dnorm
+            return
+        end
+        [fg,eg] = log2(g);
+        k = pow2((fb*fc)/(fa*fg),eb+ec-ea-eg);
+        if ~isfinite(k) || k <= 0
+            return
+        end
+        D = Dw/g;
+        R = eye(nw) - D'*D;
+        [U,flag] = chol((R+R')/2);
+        if flag ~= 0
+            return
+        end
+        % Split k evenly between B and E. This is a state scaling and
+        % leaves the singular values of the transfer matrix unchanged.
+        X = B/U;
+        Y = (E'*D)/U;
+        F = A0 + k*(X*Y');
+        H = [F k*(X*X'); -k*(E'*E+Y*Y') -F'];
+        if any(~isfinite(H(:)))
+            return
+        end
+        ev = eig(H);
+        tol = 64*eps(class(H))*size(H,1);
+        if any(~isfinite(ev)) || any(abs(real(ev)) <= tol*abs(ev))
+            return
+        end
+        % A multiple imaginary eigenvalue may split under roundoff.
+        % Reject a trial if the transfer at a candidate frequency
+        % attains the level, including a possible crossing at zero.
+        w = unique([0; imag(ev)]);
+        % Two nearby crossings can round toward the outside of the
+        % interval on which the gain exceeds g. Test its interior too.
+        w = [w; w(1:end-1)/2+w(2:end)/2];
+        for ii = 1:numel(w)
+            G = D + k*(E*((1i*w(ii)*eye(size(A0))-A0)\B));
+            if any(~isfinite(G(:))) || norm(G) >= 1-tol
+                return
+            end
+        end
+        ok = true;
+    end
+
+% Retain the trial grid used in the examples. The offset places the
+% first trial above the feedthrough norm, without assuming infeasibility
+% at that trial.
+lo = dnorm;
+edge = lo+1e-6;
+hi = max(2*edge,1);
+for kk = 1:60
+    if feasible(hi)
+        break
+    end
+    if kk == 60 || hi > realmax(class(hi))/2
+        error('mvst:l2gain_ct:nohi','No finite upper bound passed the Hamiltonian test.');
+    end
+    hi = 2*hi;
+end
+
+while hi-lo > tolBis
+    mid = edge + (hi-edge)/2;
+    if mid <= lo || mid >= hi
+        break
+    end
     if feasible(mid)
         hi = mid;
     else
         lo = mid;
+        edge = mid;
     end
 end
 gam = hi;

@@ -14,29 +14,30 @@
 %   mvst_oc_sos_modes           - Optimal control by the dual (storage-function) SOS/LMI program for a COUPLED Markov-jump system.
 %   mvst_sosmatrvar             - Free (sign-indefinite) polynomial matrix variable.
 %   mvst_sosposmatrvar          - SOS (positive-semidefinite) polynomial matrix variable.
+%   mvst_sosopts                - Prepare solver options for mvst_sossolve.
 %   mvst_sossolve               - Solve a SOSTOOLS program with the backend selected by OPTS.SOLVER.
 %
 % Stability and stabilization
 %   mvst_stab_critical          - Critical parameter value on the mean-square stability margin.
 %   mvst_stab_delay             - Delay-independent stability of matrix-valued (and positive) time-delay systems.
 %   mvst_stab_sos               - Generic SOSTOOLS stability-ANALYSIS test for linear impulsive Hermitian matrix-valued systems.
-%   mvst_stab_sos_modes         - Generic SOSTOOLS stability-ANALYSIS test on a PRODUCT CONE (S^n)^M for mode-indexed linear Hermitian matrix-valued systems.
+%   mvst_stab_sos_modes         - SOS stability tests for Markov jump and switched systems.
 %   mvst_stability              - Exact mean-square stability analysis for the book's system classes.
-%   mvst_stabilize              - Exact state-feedback stabilization for the book's system classes.
+%   mvst_stabilize              - State-feedback design by Riccati or SOS methods.
 %   mvst_stabz_sd_range         - Aperiodic (range) sampled-data refresh-gain synthesis for a held-input matrix-valued plant.
 %   mvst_stabz_sos              - Generic SOSTOOLS state-feedback stabilization synthesis for linear impulsive Hermitian matrix-valued systems.
 %
 % Riccati equations and linear-cost optimal control
-%   mvst_care_ct                - Infinite-horizon CT I-GRE (stochastic ARE) for one mode.
+%   mvst_care_ct                - Stabilizing continuous-time Riccati solution for one mode.
 %   mvst_care_ct_poisson        - Algebraic generalized Riccati for GBM+Poisson systems.
 %   mvst_dre_ct                 - Backward solution of the continuous-time differential I-GRE.
 %   mvst_dre_ct_poisson         - Backward LQ Riccati for GBM + Poissonian-jump systems.
 %   mvst_dre_ct_tv              - Backward time-varying differential I-GRE.
-%   mvst_igre_periodic_sd       - Periodic-sampling sampled-data optimal control.
+%   mvst_igre_periodic_sd       - Periodic sampled-data control with a state reset.
 %   mvst_oc_dwell               - Causal minimum / range dwell-time optimal control of a single-cone linear impulsive system.
-%   mvst_ric_ct                 - Continuous-time I-GRE residual and optimal gain for one mode.
+%   mvst_ric_ct                 - Continuous-time Riccati equation and minimizing gain.
 %   mvst_ric_ct_tv              - Time-varying continuous-time I-GRE residual and gain.
-%   mvst_solve_average          - Long-term average-cost optimal control (CT).
+%   mvst_solve_average          - Average cost for the specified initial mode distribution.
 %   mvst_solve_finite           - Finite-horizon linear-cost optimal control (CT).
 %   mvst_solve_finite_tv        - Finite-horizon linear-cost optimal control, TIME-VARYING.
 %   mvst_solve_infinite         - Infinite-horizon linear-cost optimal control (CT).
@@ -58,8 +59,8 @@
 %   mvst_l2gain                 - Class-dispatched L2-gain (thin router over the exact backends).
 %   mvst_l2gain_ct              - Continuous-time L2-gain (H-infinity norm) by bisection.
 %   mvst_l2gain_ct_dwell        - Dwell-time-certified L2-gain bound, switched system.
-%   mvst_l2gain_ct_mjls         - Exact coupled mean-square L2-gain of an MJLS.
-%   mvst_l2gain_ct_poisson      - Mean-square L2-gain of a GBM+Poisson system.
+%   mvst_l2gain_ct_mjls         - Finite-horizon estimate of the coupled mean-square gain.
+%   mvst_l2gain_ct_poisson      - Finite-horizon gain estimate with Poisson jumps.
 %   mvst_l2gain_dt              - Discrete-time L2-gain (H-infinity norm) by exact bisection.
 %   mvst_l2gain_dt_mjls         - Coupled mean-square l2-gain of a discrete-time MJLS.
 %   mvst_l2gain_sd_hybrid       - Exact hybrid L2-gain, flow disturbance / sampled output.
@@ -72,10 +73,10 @@
 %   mvst_game_dre_ct            - Backward game (HJI) differential Riccati, continuous time.
 %   mvst_game_dre_ct_poisson    - Backward game (HJI) Riccati for GBM+Poisson systems.
 %   mvst_game_gamma             - Class-dispatched H-infinity game level (thin router).
-%   mvst_game_gamma_ct          - Critical disturbance level gamma* of the H-infinity game.
+%   mvst_game_gamma_ct          - Numerical level of the continuous-time game.
 %   mvst_game_gamma_ct_dwell    - Certified achievable H-infinity level, switched.
-%   mvst_game_gamma_ct_mjls     - Exact coupled critical level of the MJLS game.
-%   mvst_game_gamma_ct_poisson  - Critical level gamma* for GBM+Poisson games.
+%   mvst_game_gamma_ct_mjls     - Coupled game estimate over a finite horizon.
+%   mvst_game_gamma_ct_poisson  - Finite-horizon estimate for Poisson games.
 %   mvst_game_gamma_sd_held     - Critical level of the held-input sampled-data game.
 %   mvst_game_mixed             - Infinite-horizon mixed H2/H-infinity design as a two-player nonzero-sum Nash game.
 %   mvst_game_nash              - Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system.
@@ -93,7 +94,7 @@
 %   mvst_pos_ms                 - Second-moment (mean-square) certificates for STOCHASTIC positive systems.
 %   mvst_pos_ms_dwell           - Timer-dependent (minimum / range dwell-time) second-moment certificates for stochastic positive systems.
 %   mvst_pos_oc                 - Linear-cost optimal control of linear positive systems.
-%   mvst_pos_stability          - Copositive linear-programming stability analysis for linear positive systems.
+%   mvst_pos_stability          - Copositive stability tests for positive systems.
 %   mvst_pos_stabilize          - Positivity-preserving state-feedback stabilization by copositive linear programming.
 %   mvst_pos_stabilize_sos      - Timer-dependent copositive-SOS state-feedback synthesis.
 %   mvst_pos_supply             - General-linear-supply dissipativity by copositive linear programming for LTI positive systems.

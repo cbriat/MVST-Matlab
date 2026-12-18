@@ -1,7 +1,7 @@
 function res = mvst_l2gain(sys, opts)
-%MVST_L2GAIN  Class-dispatched L2-gain (thin router over the exact backends).
+%MVST_L2GAIN  Class-dispatched L2-gain.
 %   RES = MVST_L2GAIN(SYS) computes the (mean-square) L2-gain of the system
-%   described by the struct SYS, routing to the matching per-class exact
+%   described by the struct SYS, routing to the matching per-class
 %   backend and returning a UNIFORM result struct.  The backends are used
 %   unchanged; this function only normalises the fields of SYS into the
 %   positional arguments each backend expects.
@@ -13,7 +13,7 @@ function res = mvst_l2gain(sys, opts)
 %     RES.gamma   the L2-gain returned by the backend;
 %     RES.method  the resolved class tag (one of the strings below);
 %     RES.info    backend diagnostics (struct; sd: Nper used, increment,
-%                 converged; dtmjls: certificate cell S; otherwise empty).
+%                 converged; dtmjls: certificate cell S; poisson: Thoriz).
 %
 %   SYS FIELDS (drift/input accept both the thin and the rich naming):
 %     .A  or .A0    flow drift            (n x n, or n x n x M for multi-mode)
@@ -135,25 +135,19 @@ switch cls
         gam = mvst_l2gain_ct_dwell(Ac, Bw, Cc, Dw, Td, Chan, Dwc);
 
     case 'poisson'
-        Cc  = tocell3(getfld(sys, {'Ac'},  {}));            % diffusion channels
-        Dwc = tocell3(getfld(sys, {'Dwc'}, {}));            % disturbance-diffusion
-        Jc  = tocell3(getfld(sys, {'Jf'},  {}));            % spontaneous jump maps
-        lam = getfld(sys, {'lamf'}, []);                    % jump rates
-        Dr  = tocell3(getfld(sys, {'Bdf'}, {}));            % jump-disturbance
-        n = size(A,1);
-        % Match the disturbance-diffusion cell to the diffusion channels.
-        if numel(Dwc) < numel(Cc)
-            Dwc(end+1:numel(Cc)) = {zeros(n, m)};
+        % Validate the full channel arrays before any slicing. The direct
+        % function applies the same dimension checks and zero extensions.
+        if ~ismatrix(A) || ~ismatrix(C) || ~ismatrix(Bw)
+            error('mvst:l2gain:poisson','Poisson data require one mode.');
         end
-        % Match the jump-disturbance cell to the jump maps.
-        if numel(Dr) < numel(Jc)
-            Dr(end+1:numel(Jc)) = {zeros(n, m)};
-        end
-        if isfield(opts,'Thoriz') && ~isempty(opts.Thoriz)
-            gam = mvst_l2gain_ct_poisson(A(:,:,1), Bw, C(:,:,1), Dw, Cc, Dwc, Jc, lam, Dr, opts.Thoriz);
-        else
-            gam = mvst_l2gain_ct_poisson(A(:,:,1), Bw, C(:,:,1), Dw, Cc, Dwc, Jc, lam, Dr);
-        end
+        Cc = getfld(sys, {'Ac'}, {});
+        Dwc = getfld(sys, {'Dwc'}, {});
+        Jc = getfld(sys, {'Jf'}, {});
+        lam = getfld(sys, {'lamf'}, []);
+        Dr = getfld(sys, {'Bdf'}, {});
+        Thoriz = getopt(opts,'Thoriz',60);
+        gam = mvst_l2gain_ct_poisson(A,Bw,C,Dw,Cc,Dwc,Jc,lam,Dr,Thoriz);
+        info.Thoriz = Thoriz;
 
     case 'sd'
         Tbar = getopt(opts, 'Tbar', getfld(sys, {'Tbar'}, []));

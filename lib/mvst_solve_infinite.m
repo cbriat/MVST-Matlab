@@ -1,7 +1,9 @@
 function res = mvst_solve_infinite(sys, opts)
 %MVST_SOLVE_INFINITE  Infinite-horizon linear-cost optimal control (CT).
 %   RES = MVST_SOLVE_INFINITE(SYS) solves the infinite-horizon I-GRE for a
-%   continuous-time system SYS with one or several modes:
+%   continuous-time system SYS with one or several modes. The returned
+%   solution must stabilize the coupled second moments. The value refers
+%   to stabilizing controls. Additive noise .W is used by MVST_SOLVE_AVERAGE.
 %     SYS.modes : 1xM cell array of mode structs (MVST_MODE)
 %     SYS.Pi    : M x M Markov generator coupling the modes (optional;
 %                 default 0 => independent / single mode)
@@ -29,9 +31,13 @@ pi0= mvst_getf(sys,'pi0',[1 zeros(1,M-1)]);
 maxit = mvst_getf(opts,'maxit',300);
 tol   = mvst_getf(opts,'tol',1e-8);
 
+validateattributes(maxit,{'numeric'},{'scalar','integer','positive','finite'});
+validateattributes(tol,{'numeric'},{'scalar','real','positive','finite'});
 P = repmat({zeros(n)}, 1, M);
+inner = opts;
+inner.tol = tol/10;
 it = 0; delta = inf;
-while it < maxit && delta > tol
+while it < maxit && delta > tol/(2*max(1,norm(Pi,inf)))
     it = it + 1; Pold = P;
     for i = 1:M
         md  = sys.modes{i};
@@ -43,16 +49,25 @@ while it < maxit && delta > tol
         end
         Qadd = (Qadd + Qadd.')/2;
         mdi.Q = md.Q + Qadd;                    % fold coupling into the cost
-        P{i} = mvst_care_ct(mdi, opts);
+        P{i} = mvst_care_ct(mdi, inner);
     end
+    if M==1; break; end
     delta = 0;
     for i = 1:M; delta = max(delta, norm(P{i}-Pold{i},'fro')); end
 end
 
 K = cell(1,M); res_i = 0;
+q = n*(n+1)/2;
+L = kron(Pi.',eye(q));
 for i = 1:M
     [G, K{i}] = mvst_ric_ct(P{i}, sys.modes{i}, coupling(Pi,P,i));
     res_i = max(res_i, norm(G,'fro'));
+    idx = (i-1)*q+(1:q);
+    L(idx,idx) = L(idx,idx) + mvst_oc_generator(sys.modes{i},K{i});
+end
+res.abscissa = max(real(eig(L)));
+if ~isfinite(res_i) || res_i > tol || res.abscissa >= -100*eps(norm(L,1))
+    error('mvst:solve_infinite:converge','The Riccati equations or the coupled stability test failed.');
 end
 cost = 0;
 for i = 1:M; cost = cost + pi0(i)*trace(P{i}*sys.modes{i}.X0); end

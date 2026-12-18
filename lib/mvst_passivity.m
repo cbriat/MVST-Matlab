@@ -96,6 +96,7 @@ switch cls
         end
         A1 = A(:,:,1); C1 = C(:,:,1);
         if strcmp(cls,'dt')
+            Bd = Bw; Dd = Dw;
             [A1, Bw, C1, Dw] = bilinear(A1, Bw, C1, Dw);
             diag.note = 'DT mapped to CT by the bilinear map (exact; gains/indices preserved)';
         end
@@ -119,9 +120,6 @@ switch cls
                     diag.note = 'positive-real Hamiltonian imaginary-axis test, bisection';
                     cert = [];
                     if ~isempty(S)
-                        % DT route: S is the storage of the bilinear-mapped CT realization;
-                        % the DT storage satisfying the DT KYP is S/2 (measure 2 in the map).
-                        if strcmp(cls,'dt'); S = S/2; end
                         cert = struct('S', S, 'nu', nuc);
                     end
                     pa = nu >= -tolP;
@@ -141,6 +139,24 @@ switch cls
                         res = pack(pa, nu, NaN, [], 'grid', cls, diag);
                     end
                 end
+        end
+
+        if strcmp(cls,'dt') && ~isempty(res.certificate)
+            % With xc=(x+xplus)/2 the mapped derivative is (xplus-x)/2.
+            % Hence the original storage is half the continuous-time one.
+            S = res.certificate.S;
+            S = (S + S.')/4;
+            Ad = A(:,:,1); Cd = C(:,:,1);
+            nu = res.certificate.nu;
+            L = [Ad.'*S*Ad-S, Ad.'*S*Bd-Cd.'; ...
+                 Bd.'*S*Ad-Cd, Bd.'*S*Bd-Dd-Dd.'+nu*eye(m)];
+            if any(~isfinite([S(:); L(:)])) || min(eig(S)) < -1e-7*(1+norm(S)) || ...
+                    max(eig((L+L.')/2)) > 1e-6*(1+norm(L))
+                res.certificate = [];
+                res.diagnostics.note = [res.diagnostics.note ' (discrete-time storage check failed)'];
+            else
+                res.certificate.S = S;
+            end
         end
 
     case 'sd'

@@ -4,6 +4,7 @@
 %  instants t_k are drawn as vertical stems; dashed guides mark the
 %  constraint(s) on the spacings Delta_k = t_{k+1} - t_k.  Purely
 %  illustrative (no dynamics are simulated).
+%  2026-12-02: span labels renamed, T_min for the minimum bound and T_max for the maximum bound (author ruling); bar T kept for the constant (periodic) panel only.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
@@ -24,9 +25,9 @@ fig = timeline_fig(gc);
 draw_timeline(gca, tk, gc.order(1,:));
 yl = ylim(gca);
 plot(gca, [0 tk(end)+1], (yl(1)+0.12*(yl(2)-yl(1)))*[1 1], 'k:'); % baseline
-annotate_span(gca, tk(3), tk(3)+Tmin, '$\bar T$', [0.5 0.5 0.5]);
-annotate_span(gca, tk(5), tk(5)+Tmin, '$\bar T$', [0.5 0.5 0.5]);
-title(gca,'Minimum dwell-time: $\Delta_k\ge\bar T$','Interpreter','latex');
+annotate_span(gca, tk(3), tk(3)+Tmin, '$T_{\min}$', [0.5 0.5 0.5]);
+annotate_span(gca, tk(5), tk(5)+Tmin, '$T_{\min}$', [0.5 0.5 0.5]);
+title(gca,'Minimum dwell-time: $\Delta_k\ge T_{\min}$','Interpreter','latex');
 mvst_savepdf(fig, fullfile(figdir,'stab_dwell_minimum.pdf'));
 
 % ---------- range dwell-time ----------
@@ -46,8 +47,8 @@ tl = tiledlayout(fig,3,1,'TileSpacing','compact','Padding','compact');
 ax = nexttile(tl); hold(ax,'on'); box(ax,'on');
 Tmax = 1.2; d = [0.5 1.15 0.7 1.1 0.45 0.9 1.05]; tk = cumsum(d);  % all <= Tmax
 draw_timeline(ax, tk, gc.order(1,:));
-annotate_span(ax, tk(2), tk(2)+Tmax, '$\bar T$', [0.5 0.5 0.5]);
-title(ax,'Maximum dwell-time: $\Delta_k\le\bar T$','Interpreter','latex');
+annotate_span(ax, tk(2), tk(2)+Tmax, '$T_{\max}$', [0.5 0.5 0.5]);
+title(ax,'Maximum dwell-time: $\Delta_k\le T_{\max}$','Interpreter','latex');
 
 ax = nexttile(tl); hold(ax,'on'); box(ax,'on');
 % average: bursts of close jumps compensated by long gaps (mean rate ~ 1/tau*)
@@ -84,9 +85,9 @@ title(ax,'(a) constant: $\Delta_k\equiv\bar T$','Interpreter','latex');
 ax = nexttile(tl); hold(ax,'on'); box(ax,'on');
 Tmin = 0.8; d = [1.0 2.3 0.85 1.6 0.9 2.0 1.2]; tk = cumsum(d);
 draw_timeline(ax, tk, gc.order(1,:));
-annotate_span(ax, tk(3), tk(3)+Tmin, '$\bar T$', [0.5 0.5 0.5]);
-annotate_span(ax, tk(5), tk(5)+Tmin, '$\bar T$', [0.5 0.5 0.5]);
-title(ax,'(b) minimum: $\Delta_k\ge\bar T$','Interpreter','latex');
+annotate_span(ax, tk(3), tk(3)+Tmin, '$T_{\min}$', [0.5 0.5 0.5]);
+annotate_span(ax, tk(5), tk(5)+Tmin, '$T_{\min}$', [0.5 0.5 0.5]);
+title(ax,'(b) minimum: $\Delta_k\ge T_{\min}$','Interpreter','latex');
 
 ax = nexttile(tl); hold(ax,'on'); box(ax,'on');
 Tmn = 0.7; Tmx = 1.6; d = [0.8 1.5 1.0 0.75 1.55 0.9 1.3]; tk = cumsum(d);
@@ -98,8 +99,8 @@ title(ax,'(c) range: $\Delta_k\in[T_{\min},T_{\max}]$','Interpreter','latex');
 ax = nexttile(tl); hold(ax,'on'); box(ax,'on');
 Tmax = 1.2; d = [0.5 1.15 0.7 1.1 0.45 0.9 1.05]; tk = cumsum(d);
 draw_timeline(ax, tk, gc.order(1,:));
-annotate_span(ax, tk(2), tk(2)+Tmax, '$\bar T$', [0.5 0.5 0.5]);
-title(ax,'(d) maximum: $\Delta_k\le\bar T$','Interpreter','latex');
+annotate_span(ax, tk(2), tk(2)+Tmax, '$T_{\max}$', [0.5 0.5 0.5]);
+title(ax,'(d) maximum: $\Delta_k\le T_{\max}$','Interpreter','latex');
 
 ax = nexttile(tl); hold(ax,'on'); box(ax,'on');
 d = [0.2 0.25 1.9 0.22 0.24 2.0 0.3]; tk = cumsum(d);

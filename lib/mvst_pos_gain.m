@@ -8,7 +8,7 @@ function res = mvst_pos_gain(sys, opts)
 %   RES = MVST_POS_GAIN(SYS, OPTS).  OPTS.norm selects the gain ('L1'|'Linf');
 %   OPTS.class the system class; OPTS.dwell the dwell-time family.
 %
-%   TWO DUAL PROGRAMS (they are genuinely different, not transposes):
+%   TWO PROGRAMS:
 %     'L1'   trace gain, BACKWARD-ADJOINT weight lambda (uses A',J',C',E'), the
 %            sliced program of Cor. cor:pos:L1slice (eq:pos:L1LP).
 %     'Linf' peak gain, FORWARD-TUBE xi >= 0 (uses A,J,E,C directly), the sliced
@@ -24,17 +24,19 @@ function res = mvst_pos_gain(sys, opts)
 %                 system eq:pos:perfsys.  OPTS.dwell:
 %                   'arbitrary' (default): static common certificate LP (the
 %                       arbitrary-dwell-time copositive gain, YALMIP baseline),
-%                   'constant'|'min'|'range': the genuinely timer-dependent
+%                   'constant'|'min'|'range': the timer-dependent
 %                       certificate lambda(tau)/xi(tau) via the SOSTOOLS
 %                       timer-polynomial route (MVST_POS_GAIN_SOS), the sliced
 %                       programs eq:pos:L1LP / eq:pos:LinfLP.
 %     'switched'  x' = A_sigma x (modes A_i Metzler, identity state map, timer
 %                 reset), per-mode (Ec_i,Cc_i,Fc_i).  'arbitrary': common
-%                 certificate LP; 'min'|'range': per-mode timer certificate,
-%                 switch coupling xi_new(0) >= xi_old(theta) (SOS).
-%     'mjls'      Markov jump  x' = A_r x, generator Pi = (pi_ij).  Mean-reading
-%                 mode-indexed coupled copositive rows (eq:pos:mjlscop): the
-%                 flow row of mode i carries + sum_j pi_ij p_j.
+%                 certificate LP; 'constant'|'min'|'range': per-mode timer
+%                 certificate. At a switch from i to j impose
+%                 lambda_i(theta) >= lambda_j(0) for L1 and
+%                 xi_j(0) >= xi_i(theta) for Linf.
+%     'mjls'      Markov jump  x' = A_r x, generator Pi = (pi_ij).
+%                 The L1 flow row for mode i contains sum_j pi_ij p_j.
+%                 For Linf this term is sum_j pi_ji p_j.
 %     'poisson'   x' = A x + Poissonian jumps of rate lambda_r and map J_r; the
 %                 flow rows carry the rate term sum_r lambda_r (J_r - I) (Linf,
 %                 primal) / sum_r lambda_r (J_r' - I) (L1, adjoint).
@@ -55,10 +57,10 @@ function res = mvst_pos_gain(sys, opts)
 %     .solver (SOS backend); plus any field consumed by MVST_POS_LP.
 %
 %   RES FIELDS:
-%     .gamma   the induced gain (min gamma); [] if infeasible.
+%     .gamma   numerical upper bound on the gain, [] on failure.
 %     .weights the copositive certificate (lambda for 'L1', xi for 'Linf'): an
-%              n-vector (LP branches), a 1xN cell (mjls/switched), or a function
-%              handle @(tau) (SOS dwell branches).
+%              vector (common LP), cell of vectors (mjls), function of tau
+%              (impulsive SOS) or cell of functions of tau (switched SOS).
 %     .feas    logical feasibility.
 %     .norm,.class,.dwell,.method  the resolved tags.
 %     .lp      LP data (LINPROG branches);  .info (SOS branches).
@@ -87,7 +89,7 @@ function res = mvst_pos_gain(sys, opts)
                  'class', cls, 'dwell', dwl, 'method', '', 'lp', [], ...
                  'info', [], 'gammaDC', []);
 
-    % ---- genuinely timer-dependent dwell families -> SOS engine ----------- %
+    % ---- timer-dependent dwell-time families -> SOS engine ----------- %
     if any(strcmp(cls, {'impulsive','switched'})) && ...
        any(strcmp(dwl, {'constant','min','range'}))
         o = opts; o.norm = nrm; o.class = cls; o.dwell = dwl;
@@ -157,14 +159,14 @@ function res = branch_dt(sys, nrm, opts, res)
     J  = mvst_getf(sys,'J', mvst_getf(sys,'A', mvst_getf(sys,'A0',[])));
     if isempty(J); error('mvst:pos:dt','Class ''dt'' needs a transition .J (or .A).'); end
     n  = size(J,1);
-    Ed = mvst_getf(sys,'Ed', mvst_getf(sys,'E', mvst_getf(sys,'Ec',[])));
+    Ed = mvst_getf(sys,'Ed', mvst_getf(sys,'E', mvst_getf(sys,'Ec',mvst_getf(sys,'Bw',[]))));
     if isempty(Ed); error('mvst:pos:dt','Class ''dt'' needs a disturbance .Ed.'); end
     md = size(Ed,2);
     Cd = mvst_getf(sys,'Cd', mvst_getf(sys,'C', mvst_getf(sys,'Cc',[])));
     if isempty(Cd); error('mvst:pos:dt','Class ''dt'' needs an output .Cd.'); end
     qd = size(Cd,1);
-    Fd = mvst_getf(sys,'Fd', zeros(qd,md));
-    if isscalar(Fd) && (qd~=1 || md~=1); Fd = Fd*ones(qd,md); end
+    Fd = mvst_getf(sys,'Fd', getFdata(sys));
+    Fd = feedthrough(Fd,qd,md);
     if strcmp(nrm,'l1')
         % (J'-I) lam + Cd'1 <= 0 ; Ed' lam + Fd'1 <= gamma1
         Aub = [ (J.'-eye(n)), zeros(n,1) ; Ed.', -ones(md,1) ];
@@ -216,7 +218,7 @@ end
 function res = branch_switched_arb(sys, nrm, opts, res)
     Ac = ascell(getAcell(sys)); N = numel(Ac); n = size(Ac{1},1);
     Ec = ascellN(getE(sys), N); Cc = ascellN(getC(sys), N);
-    Fc = ascellN(mvst_getf(sys,'F',mvst_getf(sys,'Fc',[])), N);
+    Fc = ascellN(getFdata(sys), N);
     Aub = []; bub = [];
     for i = 1:N
         [Ai,bi] = mode_gain_rows(Ac{i}, Ec{i}, Cc{i}, Fc{i}, nrm, n);
@@ -228,19 +230,19 @@ function res = branch_switched_arb(sys, nrm, opts, res)
 end
 
 % ======================================================================= %
-%  mjls : mean-reading coupled copositive rows (+ sum_j pi_ij p_j)        %
+%  mjls : mean coupled copositive rows (+ sum_j pi_ij p_j)        %
 % ======================================================================= %
 function res = branch_mjls(sys, nrm, opts, res)
     Ac = ascell(getAcell(sys)); N = numel(Ac); n = size(Ac{1},1);
     Pi = mvst_getf(sys,'Pi', mvst_getf(sys,'Pig', []));
     if isempty(Pi); error('mvst:pos:mjls','Class ''mjls'' needs generator .Pi.'); end
     Ec = ascellN(getE(sys), N); Cc = ascellN(getC(sys), N);
-    Fc = ascellN(mvst_getf(sys,'F',mvst_getf(sys,'Fc',[])), N);
+    Fc = ascellN(getFdata(sys), N);
     nv = N*n + 1; gcol = nv;             % [p_1;...;p_N; gamma]
     Aub = []; bub = [];
     for i = 1:N
         Eci = Ec{i}; Cci = Cc{i}; mc = size(Eci,2); qc = size(Cci,1);
-        if isempty(Fc{i}); Fci = zeros(qc,mc); else; Fci = Fc{i}; end
+        Fci = feedthrough(Fc{i},qc,mc);
         % flow row block (n rows): [.. A_i(') at i, pi_ij I at j ..] p + out'1 <= 0
         rf = zeros(n, nv);
         if strcmp(nrm,'l1'); rf(:, blk(i,n)) = Ac{i}.'; else; rf(:, blk(i,n)) = Ac{i}; end
@@ -308,7 +310,7 @@ function [Aub,bub,lb] = lp_linf_flow(A, E, C, F, n, m, p)
 end
 function [Ai,bi] = mode_gain_rows(A, Ec, Cc, Fc, nrm, n)
     mc = size(Ec,2); qc = size(Cc,1);
-    if isempty(Fc); Fc = zeros(qc,mc); end
+    Fc = feedthrough(Fc,qc,mc);
     if strcmp(nrm,'l1')
         Ai = [ A.', zeros(n,1) ; Ec.', -ones(mc,1) ];
         bi = [ -Cc.'*ones(qc,1) ; -Fc.'*ones(qc,1) ];
@@ -343,8 +345,17 @@ function C = getC(sys)
     if isempty(C); error('mvst:pos:noC','SYS must carry an output .C/.Cc.'); end
 end
 function F = getF(sys, p, m)
-    F = mvst_getf(sys,'F', mvst_getf(sys,'Fc', mvst_getf(sys,'Dw', zeros(p,m))));
-    if isscalar(F) && (p~=1 || m~=1); F = F*ones(p,m); end
+    F = feedthrough(getFdata(sys),p,m);
+end
+function F = getFdata(sys)
+    F = mvst_getf(sys,'F', mvst_getf(sys,'Fc', mvst_getf(sys,'Dw',[])));
+end
+function F = feedthrough(F,p,m)
+    if isempty(F); F = zeros(p,m); end
+    if isscalar(F); F = F*ones(p,m); end
+    if ~isequal(size(F),[p m])
+        error('mvst:pos:feedthrough','Expected a %d-by-%d feedthrough matrix.',p,m);
+    end
 end
 function P = splitp(x, N, n); P = cell(1,N); for i=1:N; P{i}=x(blk(i,n)); end; end
 function c = ascell(A); if iscell(A); c=A; else; c={A}; end; end

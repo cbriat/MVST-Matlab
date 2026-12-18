@@ -4,7 +4,7 @@
 %  the single-certificate impulsive systems, MVST_STAB_SOS_MODES for the
 %  product-cone / mode-indexed ones), and every CRITICAL PARAMETER is found by
 %  BISECTION ON THE SOS FEASIBILITY.  The plotted curves remain exact spectral
-%  readings of the impulsive Lyapunov operator, computed from the REDUCED matrix
+%  values of the impulsive Lyapunov operator, computed from the REDUCED matrix
 %  representations on the symmetric subspace (mvst_liftsym/mvst_svecbasis); the
 %  exact spectral crossing is the CROSS-CHECK of the SOS critical value (they
 %  must agree to ~1e-2 relative):
@@ -16,7 +16,7 @@
 %        maximum stable period Tbar* by SOS bisection (periodic dwell-time),
 %        plus a ranged-dwell certificate of an admissible interval;
 %    (d) switched system: exact monodromy radius over one switching cycle;
-%        minimum dwell time T* by mode-indexed SOS bisection.
+%        sufficient dwell-time by mode-indexed SOS bisection.
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
 % requires mvst_setup (library and solvers on the path)
@@ -143,17 +143,18 @@ Tds = linspace(0.02, 3.5, 160); rsw = zeros(size(Tds));    % exact radius curve
 for k = 1:numel(Tds)
     rsw(k) = max(abs(eig(expm(Tds(k)*Lsw2)*expm(Tds(k)*Lsw1))));
 end
-% minimum dwell-time T* by BISECTION ON THE MODE-INDEXED SOS FEASIBILITY: each
+% Sufficient dwell-time by bisection. Each
 % mode carries a timer certificate P_i(theta) with the all-pairs switch
 % conditions (dwell type 'switched'); infeasible for short dwell, feasible above.
 sfeasSw = @(Td) mvst_stab_sos_modes( ...
     struct('A0',cat(3,Asw1,Asw2)), struct('type','switched','Tbar',Td,'deg',4)).slack;
 TdCrit = sos_bisect(sfeasSw, 0.1, 3.5, 'feashi');       % first feasible dwell
-TdCritExact = crossing(Tds, rsw, 1);                    % exact radius crossing
-fprintf('Stability (switched): minimum dwell time %.4f (SOS), %.4f (exact), rel. dev. %.2e\n', ...
+% The two flows are transposes. Their common norm is exp(asinh(2*T)-T).
+TdCritExact = fzero(@(T) asinh(2*T)-T,[0.1 3.5]);                    % exact radius crossing
+fprintf('Stability (switched): sufficient dwell-time %.4f (SOS), threshold %.4f, rel. dev. %.2e\n', ...
     TdCrit, TdCritExact, abs(TdCrit-TdCritExact)/TdCritExact);
 assert(abs(TdCrit-TdCritExact)/TdCritExact < 1e-2, ...
-    'SOS minimum dwell-time disagrees with the exact monodromy crossing beyond 1e-2 relative');
+    'The relative difference between the SOS bound and the spectral threshold exceeds 1e-2');
 
 % ---------- export data macros to LaTeX ----------
 w = mvst_texdata(fullfile(mvst_figdir(),'data','ex_stab.tex'));
@@ -203,7 +204,7 @@ yline(ax, 1, ':','LineWidth',1.2,'Color',[0.4 0.4 0.4]);
 xline(ax, TdCrit, '--','LineWidth',1.6,'Color',[0.5 0.5 0.5]);
 xlabel(ax,'dwell-time $T$','Interpreter','latex');
 ylabel(ax,'monodromy radius over one cycle','Interpreter','latex');
-lg = legend(ax, {'$\rho(T)$','$1$','$T^\star$'},'Interpreter','latex', ...
+lg = legend(ax, {'$\rho(T)$','$1$','SOS bound'},'Interpreter','latex', ...
             'Location','northeast'); set(lg,'Box','off');
 set(ax,'FontSize',11);
 mvst_savepdf(fig2, fullfile(mvst_figdir(),'ex_stab_dwell.pdf'));
@@ -231,7 +232,7 @@ switch mode
             if sfun(mid) > tol, hi = mid; else, lo = mid; end
         end
 end
-xc = 0.5*(lo+hi);
+if strcmp(mode,'feashi'); xc = hi; else; xc = lo; end
 end
 
 % ========================================================================

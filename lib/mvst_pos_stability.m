@@ -36,10 +36,10 @@ function res = mvst_pos_stability(sys, opts)
 %                 the Metzler flow A is UNSTABLE and the reset J>=0 is
 %                 contractive, implements the maximum-dwell-time copositive LP
 %                 of Ex. ex:pos:dwellnum (the instance of Briat:17NAHS):
-%                 p>0, A'p>0, (J e^{A Tbar})'p < p.  SYS.A, SYS.J, SYS.Tbar.
+%                 p>0, A'p>0, (e^{A Tbar} J)'p < p.  SYS.A, SYS.J, SYS.Tbar.
 %                 When A is Hurwitz, implements instead the constant-dwell-time
 %                 program eq:pos:dwellLPper of Cor. cor:pos:dwellLP(b):
-%                 A'p<0, J'p - p < 0 (constant weight slice), certifying
+%                 A'p<0, (J exp(A Tbar))'p < p, certifying
 %                 stability under constant dwell-time Tbar.
 %
 %   OPTS FIELDS (all optional unless noted):
@@ -52,7 +52,7 @@ function res = mvst_pos_stability(sys, opts)
 %     .trans      admissible ordered transitions (class 'switched', 'min').
 %     .margin     strict-inequality margin (default 1e-6).
 %     .pmin       lower bound on the weight entries (default 1).
-%     .threshold  logical; for 'switched'/'min' and 'impulsive' also bisect
+%     .threshold  for 'switched'/'min' and unstable impulsive flows, bisect
 %                 the dwell-time at which the copositive LP loses / gains
 %                 feasibility and return it in RES.Tstar (default false).
 %     .Trange     [lo hi] bisection interval (default [1e-2 10]).
@@ -151,13 +151,17 @@ function res = mvst_pos_stability(sys, opts)
                 error('mvst:pos:impulsive', ...
                       'Class ''impulsive'' requires the dwell-time Tbar.');
             end
-            if max(real(eig(A))) > 0
+            expanding = max(real(eig(A))) > 0;
+            if expanding
+                if any(J(:)<0) || any(any(A-diag(diag(A))<0))
+                    error('mvst:pos:positivity','Require a Metzler drift and a nonnegative reset.');
+                end
                 [res, lp] = solve_imp_max(A, J, Tbar, margin, pmin, opts, res);
             else
                 [res, lp] = solve_imp_const(A, J, Tbar, margin, pmin, opts, res);
             end
             res.lp = lp;
-            if mvst_getf(opts, 'threshold', false)
+            if expanding && mvst_getf(opts, 'threshold', false)
                 res.Tstar = bisect_imp(A, J, margin, pmin, opts);
             end
 
@@ -332,16 +336,17 @@ end
 
 function [res, lpdata] = solve_imp_max(A, J, Tbar, margin, pmin, opts, res)
 % Maximum-dwell-time copositive LP ex:pos:dwellnum (unstable flow, reset):
-%   p >= pmin,  A' p >= margin,  (J e^{A Tbar})' p <= p - margin.
+%   p >= pmin,  A' p >= margin,  (e^{A Tbar} J)' p <= p - margin.
     n = size(A,1);
-    Je = (J*expm(A*Tbar)).';
+    % A' p > 0 makes J' exp(A' t) p nondecreasing for t >= 0.
+    Je = (expm(A*Tbar)*J).';
     Aub = [ -A.' ;            % -A'p <= -margin  <=>  A'p >= margin
-             Je - eye(n) ];   % (Je^{AT})'p - p <= -margin
+             Je - eye(n) ];   % (e^{AT}J)'p - p <= -margin
     bub = [ -margin*ones(n,1) ; -margin*ones(n,1) ];
     lp = struct('nvar', n, 'Aub', Aub, 'bub', bub, 'lb', pmin*ones(n,1));
     o  = mvst_pos_lp(lp, opts);
     lpdata = o.lp;
-    if o.feas
+    if o.feas && all(o.x>0) && all(Aub*o.x<0)
         res.stable = true;
         res.p      = o.x;
         res.margin = min(bub - Aub*o.x);
@@ -391,6 +396,7 @@ function Tstar = bisect_imp(A, J, margin, pmin, opts)
                  base_res()), 'stable');                                %#ok<GFLD>
     lo = Tr(1); hi = Tr(2);
     if ~feas(lo); Tstar = NaN; return; end
+    if feas(hi); Tstar = hi; return; end
     for it = 1:Ni
         m = 0.5*(lo+hi);
         if feas(m); lo = m; else; hi = m; end

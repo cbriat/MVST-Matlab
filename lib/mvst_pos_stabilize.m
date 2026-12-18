@@ -28,11 +28,13 @@ function res = mvst_pos_stabilize(sys, opts)
 %                 giving flow gain Kc = Uc X^{-1} and jump gain Kd = Ud X^{-1},
 %                 closed loop positive and stable under constant dwell-time.
 %
-%   The timer-dependent minimum / range dwell-time families
-%   (Prop. prop:pos:stabzdwell) need a piecewise-C1 certificate X(tau) over
-%   the dwell window and are not implemented here (their finite-dimensional
-%   reduction requires a timer discretization outside the book's statements);
-%   the constant-dwell-time class above is the exact finite-dimensional case.
+%   For an impulsive system with opts.dwell set to 'constant', 'min'
+%   or 'range', the timer-dependent program uses MVST_POS_STABILIZE_SOS.
+%   In gain mode, check res.info.certified and verify stability separately.
+%
+%   Static continuous-time gain synthesis requires zero Dc. Disturbance
+%   feedthrough is specified by Fc, F or Dw for L-infinity state feedback
+%   and by Fz or Dw for L1 output injection, in order of precedence.
 %
 %   SYS FIELDS:
 %     .A            Metzler-controllable drift            (n x n)
@@ -99,7 +101,7 @@ function res = mvst_pos_stabilize(sys, opts)
     end
     cls = lower(cls);
 
-    % ---- genuinely timer-dependent dwell families -> SOS synthesis -------- %
+    % ---- timer-dependent dwell-time families -> SOS synthesis -------- %
     dwl = lower(mvst_getf(opts, 'dwell', 'arbitrary'));
     if strcmp(cls,'impulsive') && any(strcmp(dwl,{'constant','min','range'}))
         r = mvst_pos_stabilize_sos(sys, opts);
@@ -284,11 +286,17 @@ function res = pos_gainopt_static(sys, A, Bc, nrm, opts)
     n = size(A,1);
     Ec = mvst_getf(sys,'Ec', mvst_getf(sys,'Bw', mvst_getf(sys,'E', zeros(n,0))));
     C  = mvst_getf(sys,'Cc', mvst_getf(sys,'C',  zeros(0,n)));
-    Fc = mvst_getf(sys,'Fc', mvst_getf(sys,'F',  zeros(size(C,1),size(Ec,2))));
+    Dc = mvst_getf(sys,'Dc',[]);
+    if any(Dc(:)~=0)
+        error('mvst:pos:staticDc','Static continuous-time gain synthesis requires zero Dc.');
+    end
+    Dw = mvst_getf(sys,'Dw',[]);
     res = struct('K',[],'L',[],'lambda',[],'gamma',[],'feas',false, ...
                  'class','ct','norm',nrm,'Acl',[]);
     if strcmp(nrm,'linf')
         % L-infinity-optimal state feedback on (A,Bc,Ec,C).
+        Fc = mvst_getf(sys,'Fc',mvst_getf(sys,'F',Dw));
+        if isempty(Fc); Fc=zeros(size(C,1),size(Ec,2)); end
         [g,K,lam,ok] = linf_sf(A,Bc,Ec,C,Fc,opts);
         res.feas=ok; res.gamma=g; res.K=K; res.lambda=lam; res.Acl=A+Bc*K;
     else
@@ -299,7 +307,8 @@ function res = pos_gainopt_static(sys, A, Bc, nrm, opts)
         Cinj = mvst_getf(sys,'Cinj', C);
         Cz   = mvst_getf(sys,'Cz', C);
         Ew   = Ec;
-        Fz   = mvst_getf(sys,'Fz', zeros(size(Cz,1), size(Ew,2)));
+        Fz   = mvst_getf(sys,'Fz',Dw);
+        if isempty(Fz); Fz=zeros(size(Cz,1),size(Ew,2)); end
         [g,K,lam,ok] = linf_sf(A.', Cinj.', Cz.', Ew.', Fz.', opts);
         res.feas=ok; res.gamma=g; res.L=K.'; res.lambda=lam;
         if ok; res.Acl = A + res.L*Cinj; end
@@ -314,6 +323,10 @@ function [g,K,lam,ok] = linf_sf(A,Bc,Ec,C,Fc,opts)
 %     C lambda + Fc 1 <= gamma                     [peak output bound]
 %   K = Uc diag(lambda)^{-1}  (lem:pos:cov).
     n=size(A,1); mc=size(Bc,2); qc=size(C,1); mE=size(Ec,2);
+    if ~isequal(size(Fc),[qc mE]) || ~isreal(Fc) || any(~isfinite(Fc(:))) || any(Fc(:)<0)
+        error('mvst:pos:gaindata', ...
+            'Disturbance feedthrough must be finite, real, nonnegative and match the output and disturbance dimensions.');
+    end
     nv=n+mc*n+1; gi=nv; Aub=[]; bub=[];
     for i=1:n; for j=1:n; if i==j; continue; end
         row=zeros(1,nv); row(j)=A(i,j);

@@ -8,18 +8,20 @@
 %  as in EX_STEER_SD / EX_STEER_SWITCHED.  Figure only: writes no data macros.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_data();
+mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_steer_data();
 
 Xf = [1.0 0;0 1.6];
 
 % ---- (a) sampled-data --------------------------------------------------
 s = D.sd; Ta = 3.0; Xa0 = [3 0;0 0.5];
-ra = mvst_steer(s, Xf, Ta, struct('class','sd','X0',Xa0,'M0',-eye(2)));
+ra = ex_steer_sd_solve(s, Xa0, Xf, Ta);
 tka = s.Tbar:s.Tbar:(Ta-1e-9);                       % sampling instants
 
 % ---- (b) switched ------------------------------------------------------
 Td = D.sw.Tdwell; Tb = 4.0; Xb0 = [3 0;0 0.5];
-rb = mvst_steer(D.sw, Xf, Tb, struct('class','switched','X0',Xb0));
+% Start near the previously computed multiplier to avoid singular trial solutions.
+rb = mvst_steer(D.sw, Xf, Tb, struct('class','switched','X0',Xb0,'M0',diag([-2.8 -1])));
+assert(norm(rb.Sigma(:,:,end)-Xf,'fro') < 1e-6,'Check the switched terminal covariance.');
 swb = Td:Td:(Tb-1e-9);                               % switching instants
 
 % ---- combined figure ---------------------------------------------------

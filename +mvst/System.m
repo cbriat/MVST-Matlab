@@ -492,7 +492,7 @@ classdef System
         function res = l2gain(obj, opts)
             %L2GAIN  (Mean-square) L2-gain, via MVST_L2GAIN.
             %   RES = L2GAIN(OBJ) computes the L2-gain of the system, routing
-            %   to the matching exact backend.  Requires the disturbance input
+            %   to the matching backend.  Requires the disturbance input
             %   .Bw and output .C (supply them through the factory).  OPTS is
             %   forwarded to MVST_L2GAIN.
             %
@@ -514,8 +514,8 @@ classdef System
             %   [0,T].  OPTS is forwarded to MVST_STEER (e.g. .X0, .M0, .tol).
             %
             %   Example:
-            %       S = mvst.System.ct([-1 0;0 -1], [1;1], 'X0', eye(2));
-            %       r = S.steer(0.5*eye(2), 2);
+            %       S = mvst.System.ct(-eye(2), eye(2), 'X0', eye(2));
+            %       r = S.steer(0.5*eye(2), 1);
             arguments
                 obj  (1,1) mvst.System
                 Xf   double
@@ -523,6 +523,11 @@ classdef System
                 opts = struct()      % struct or mvst.Options
             end
             opts = mvst.System.normOpts(opts);
+            if strcmp(obj.tag,'switched')
+                opts.class = 'switched';
+            elseif ismember(obj.tag,{'impulsive','dtmjls'})
+                error('mvst:steer:class','Unsupported steering class %s.',obj.tag);
+            end
             res = mvst_steer(obj.thin(), Xf, T, opts);
         end
 
@@ -544,7 +549,9 @@ classdef System
                 opts = struct()      % struct or mvst.Options
             end
             opts = mvst.System.normOpts(opts);
-            res = mvst_game_gamma(obj.solverStruct(), opts);
+            sys = obj.solverStruct();
+            if isfield(obj.modes{1},'S'); sys.S = obj.modes{1}.S; end
+            res = mvst_game_gamma(sys,opts);
         end
 
         function res = ocfinite(obj, T, opts)
@@ -565,7 +572,9 @@ classdef System
 
         function res = ocinfinite(obj, opts)
             %OCINFINITE  Infinite-horizon linear-cost control, via MVST_SOLVE_INFINITE.
-            %   RES = OCINFINITE(OBJ) solves the algebraic (coupled) I-GRE.
+            %   RES = OCINFINITE(OBJ) solves the algebraic (coupled) I-GRE
+            %   for stabilizing controls. Poisson state resets are included.
+            %   An error is raised if no stabilizing solution is verified.
             %
             %   Example:
             %       S = mvst.System.ct([-1 0;0 -2], [1;1], 'Q', eye(2), 'R', 1);
@@ -581,7 +590,7 @@ classdef System
         function res = ocaverage(obj, opts)
             %OCAVERAGE  Long-term average-cost control, via MVST_SOLVE_AVERAGE.
             %   RES = OCAVERAGE(OBJ) returns the optimal average cost rate .rho
-            %   (weighted by the stationary distribution) on top of the
+            %   for the limiting mode probabilities determined by pi0 and the
             %   infinite-horizon solution.
             %
             %   Example:
@@ -685,7 +694,20 @@ classdef System
             s = obj.posStruct();
             switch lower(what)
                 case 'stability'; res = mvst_pos_stability(s, opts);
-                case 'gain';      res = mvst_pos_gain(s, opts);
+                case 'gain'
+                    if obj.M > 1
+                        for i=1:obj.M
+                            md = obj.modes{i};
+                            s.Bw{i} = mvst_getf(md,'E',mvst_getf(md,'Ec',mvst_getf(md,'Bw',[])));
+                            s.C{i} = mvst_getf(md,'C',mvst_getf(md,'Cc',[]));
+                            if isempty(s.Bw{i}) || isempty(s.C{i})
+                                error('mvst:System:posGain','Provide the disturbance and output for every mode.');
+                            end
+                            F = zeros(size(s.C{i},1),size(s.Bw{i},2));
+                            s.Dw{i} = mvst_getf(md,'F',mvst_getf(md,'Fc',mvst_getf(md,'Dw',F)));
+                        end
+                    end
+                    res = mvst_pos_gain(s,opts);
                 case 'stabilize'; res = mvst_pos_stabilize(s, opts);
                 case 'supply';    res = mvst_pos_supply(s, opts);
                 case 'oc';        res = mvst_pos_oc(s, opts);
@@ -700,7 +722,7 @@ classdef System
             %PERF  Further-performance-measure analysis, via MVST_PERF.
             %   RES = PERF(OBJ,MEASURE) computes the named performance MEASURE
             %   ('l2','tracegain','e2p','peak','h2', ...), routing to the matching
-            %   exact engine of the resolved class.  OPTS is forwarded to
+            %   engine of the resolved class.  OPTS is forwarded to
             %   MVST_PERF.
             %
             %   Example:
@@ -1164,7 +1186,9 @@ classdef System
             hasTbar = has('Tbar');
             hasReset= has('J');
             PiNZ    = ~isempty(Pi) && any(abs(Pi(:)) > 0);
-            if     hasJf && hasAc;        tag = 'levy';
+            if     M == 1 && hasReset && ~hasTbar; tag = 'impulsive';
+            elseif M == 1 && hasTbar;     tag = 'sampled';
+            elseif hasJf && hasAc;        tag = 'levy';
             elseif hasJf;                 tag = 'poisson';
             elseif hasTbar;               tag = 'sampled';
             elseif M > 1 && ~isempty(P);  tag = 'dtmjls';   % DT transition -> discrete MJLS

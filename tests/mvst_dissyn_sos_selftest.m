@@ -125,6 +125,19 @@ for s = [1 2 3 4 5]
     end
 end
 
+% ---- (12) minimum dwell-time, recovery beyond Tmin ---------------------
+% With the identity reset, strict jump feasibility requires W(0) > W(Tmin).
+% An affine W then distinguishes the frozen value from extrapolation.
+Tmin = 0.5;
+sys12 = struct('A0',-1,'B0',1,'Bw',1,'C',[1;0],'Du',[0;1],'J',1);
+r12 = mvst_dissyn_sos(sys12, struct('type','l2gain','gamma',2), ...
+                      struct('type','minimum','Tbar',Tmin,'deg',1), 'feas');
+frozen = r12.feas && r12.W(0) > r12.W(Tmin/2) && r12.W(Tmin/2) > r12.W(Tmin) && ...
+         isequal(r12.W(Tmin),r12.W(2*Tmin)) && ...
+         isequal(r12.S(Tmin),r12.S(2*Tmin)) && ...
+         isequal(r12.K(Tmin),r12.K(2*Tmin));
+R(end+1) = rowb('12 minimum dwell-time, W, S and K', true, frozen);
+
 % ---- print --------------------------------------------------------------
 fprintf('\n==== mvst_dissyn_sos self-test (synthesis vs closed-loop re-analysis) ====\n');
 fprintf('%-34s %12s %12s %6s\n','case','reference','synth/got','ok');

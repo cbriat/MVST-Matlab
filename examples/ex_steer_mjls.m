@@ -8,7 +8,7 @@
 %  the generic wrapper MVST_STEER (class 'mjls').
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); D = ex_data();
+mvst_latexdefaults(); D = ex_steer_data();
 sys = D.mjls; T = 2.0; X0 = sys.modes{1}.X0; Xf = [1.0 0;0 1.6];
 
 res = mvst_steer(sys, Xf, T, struct('class','mjls','X0',X0));

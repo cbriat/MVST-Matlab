@@ -48,7 +48,7 @@ fprintf('  [diagnostic] dispatched default (horizon 60, tol 1e-3) = %.6f\n', gam
 % ----- export data macros to LaTeX -----
 w = mvst_texdata(fullfile(mvst_figdir(),'data','diss_poisson.tex'));
 w.mat('DApoi',A); w.mat('DBwpoi',Bw); w.mat('DCpoi',C); w.num('DDwpoi',Dw);
-w.mat('DDwlpoi',Dw1);
+w.mat('DClpoi',C1); w.mat('DDwlpoi',Dw1);
 w.mat('DJpoi',J1); w.num('DLamPoi',lam); w.mat('DBdpoi',Br1);
 w.num('DGamPoi',gam); w.num('DNuPoi',nu);
 w.num('DGamPoiSOS',gamSOS); w.raw('DGamPoiGap',scifmt(abs(gamSOS-gam)));

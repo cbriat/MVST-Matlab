@@ -1,12 +1,9 @@
-# 13. API reference
+# 12. API reference
 
 [Manual index](index.md) | Prev: [Further performance measures](11-performance.md)
 
-Every public function of the toolbox, grouped by area, with the first line of
-its help (`help <name>` for the full text). The table below is generated
-directly from the source files, so it stays accurate. A few summaries are the
-first physical help line and read as sentence fragments; the continuation is in
-the function's own help.
+The following tables group the public functions by area. Use
+`help` followed by the function name for the full calling sequence.
 
 The recommended entry point is the `+mvst` package (`mvst.System`,
 `mvst.Options`, `mvst.solvercheck`); every `mvst_*` engine remains callable
@@ -15,8 +12,7 @@ directly.
 ## How to read this reference
 
 The tables group the toolbox by area, in the order the [manual map](index.md)
-walks the material. Each row names a public function and the first line of its
-help. To use a function you need three things, all reachable from here:
+walks the material. Each row names a public function and a short summary. To use a function you need three things, all reachable from here:
 
 - **What it takes.** Call `help <name>` for the full input contract. Systems are
   built through the `mvst.System` factories (see [Systems](02-systems.md)); the
@@ -67,10 +63,10 @@ help line; the continuation is in the function's own help.
 | Function | Summary |
 |---|---|
 | `mvst_stability` | Exact mean-square stability analysis for the book's system classes. |
-| `mvst_stabilize` | Exact state-feedback stabilization for the book's system classes. |
-| `mvst_stab_sos` | Generic SOSTOOLS stability-ANALYSIS test for linear impulsive |
-| `mvst_stab_sos_modes` | Generic SOSTOOLS stability-ANALYSIS test on a PRODUCT CONE |
-| `mvst_stabz_sos` | Generic SOSTOOLS state-feedback stabilization synthesis for |
+| `mvst_stabilize` | State-feedback design by Riccati or SOS methods. |
+| `mvst_stab_sos` | SOS stability test for impulsive systems. |
+| `mvst_stab_sos_modes` | SOS stability tests for Markov jump and switched systems. |
+| `mvst_stabz_sos` | State-feedback stabilization of impulsive systems. |
 | `mvst_stabz_sd_range` | Aperiodic (range) sampled-data refresh-gain synthesis for a held-input matrix-valued plant, as a matrix sum-of-squares program in the timer. |
 | `mvst_stab_critical` | Critical parameter value on the mean-square stability margin. |
 | `mvst_stab_delay` | Delay-independent stability of matrix-valued (and positive) time-delay systems (Chapter "Stability", Section sec:stab:delay, and Chapter "Linear Positive Systems", prop:pos:classncs). |
@@ -80,19 +76,19 @@ help line; the continuation is in the function's own help.
 |---|---|
 | `mvst_solve_finite` | Finite-horizon linear-cost optimal control (CT). |
 | `mvst_solve_infinite` | Infinite-horizon linear-cost optimal control (CT). |
-| `mvst_solve_average` | Long-term average-cost optimal control (CT). |
+| `mvst_solve_average` | Average cost for the specified initial mode distribution. |
 | `mvst_solve_finite_tv` | Finite-horizon linear-cost optimal control, TIME-VARYING. |
 | `mvst_solve_infinite_tv` | Infinite-horizon dual variable, TIME-VARYING. |
-| `mvst_ric_ct` | Continuous-time I-GRE residual and optimal gain for one mode. |
+| `mvst_ric_ct` | Continuous-time Riccati equation and minimizing gain. |
 | `mvst_ric_ct_tv` | Time-varying continuous-time I-GRE residual and gain. |
 | `mvst_dre_ct` | Backward solution of the continuous-time differential I-GRE. |
 | `mvst_dre_ct_tv` | Backward time-varying differential I-GRE. |
 | `mvst_dre_ct_poisson` | Backward LQ Riccati for GBM + Poissonian-jump systems. |
-| `mvst_care_ct` | Infinite-horizon CT I-GRE (stochastic ARE) for one mode. |
+| `mvst_care_ct` | Stabilizing continuous-time Riccati solution for one mode. |
 | `mvst_care_ct_poisson` | Algebraic generalized Riccati for GBM+Poisson systems. |
-| `mvst_igre_periodic_sd` | Periodic-sampling sampled-data optimal control. |
-| `mvst_oc_sos` | Optimal control by the dual (storage-function) SOS/LMI program |
-| `mvst_oc_sos_modes` | Optimal control by the dual (storage-function) SOS/LMI |
+| `mvst_igre_periodic_sd` | Periodic sampled-data control with a state reset. |
+| `mvst_oc_sos` | Optimal control by storage inequalities. |
+| `mvst_oc_sos_modes` | Mode-dependent storage inequalities for optimal control. |
 | `mvst_oc_dwell` | Causal minimum / range dwell-time optimal control of a single-cone linear impulsive system (Chapter "Linear Cost", Section sec:OC:dwell): the timer-dependent forward-Riccati / jump-GRE programs Theorem th:OC:MDT (minimum dwell-time) and Theorem th:OC:RDT (range dwell-time), with the average-cost bounds th:IMP:AC:dwell:MDT / th:IMP:AC:dwell:RDT as a secondary mode. |
 | `mvst_odecap` | Terminal ODE event: stop when the state norm reaches CAP. |
 
@@ -109,14 +105,14 @@ help line; the continuation is in the function's own help.
 |---|---|
 | `mvst_l2gain` | Class-dispatched L2-gain (thin router over the exact backends). |
 | `mvst_l2gain_ct` | Continuous-time L2-gain (H-infinity norm) by bisection. |
-| `mvst_l2gain_ct_mjls` | Exact coupled mean-square L2-gain of an MJLS. |
+| `mvst_l2gain_ct_mjls` | Finite-horizon estimate of the coupled mean-square gain. |
 | `mvst_l2gain_dt` | Discrete-time L2-gain (H-infinity norm) by exact bisection. |
 | `mvst_l2gain_dt_mjls` | Coupled mean-square l2-gain of a discrete-time MJLS. |
 | `mvst_l2gain_ct_dwell` | Dwell-time-certified L2-gain bound, switched system. |
-| `mvst_l2gain_ct_poisson` | Mean-square L2-gain of a GBM+Poisson system. |
+| `mvst_l2gain_ct_poisson` | Finite-horizon gain estimate with Poisson jumps. |
 | `mvst_l2gain_sd_hybrid` | Exact hybrid L2-gain, flow disturbance / sampled output. |
-| `mvst_diss_sos` | Generic SOSTOOLS dissipativity-ANALYSIS program for linear |
-| `mvst_diss_sos_modes` | Generic SOSTOOLS dissipativity-ANALYSIS program on a |
+| `mvst_diss_sos` | SOS dissipativity test for impulsive systems. |
+| `mvst_diss_sos_modes` | Mode-dependent SOS dissipativity test. |
 | `mvst_diss_sos_selftest` | Validation of MVST_DISS_SOS against exact ground truth. |
 | `mvst_diss_dwell_cert` | MDT dissipativity certificate for a switched system. |
 | `mvst_diss_pT_ct` | Finite-horizon storage matrix versus horizon length. |
@@ -126,14 +122,14 @@ help line; the continuation is in the function's own help.
 | `mvst_isp_margin_ct` | Input-strict-passivity index of a (stochastic) LTI flow. |
 | `mvst_kyp` | Operator-domain Kalman-Yakubovich-Popov engine for matrix-valued dissipativity (Chapter "Dissipativity", Section sec:diss:kyp): the general KYP lemma for an arbitrary-sign supply matrix M, in continuous time, discrete time, and the hybrid (periodic impulsive) setting. |
 | `mvst_qsr_supply` | Validate and unpack a quadratic (Q,S,R) supply contract. |
-| `mvst_dissyn_sos` | Generic SOSTOOLS dissipative state-feedback SYNTHESIS program |
-| `mvst_dissyn_sos_selftest` | Validation of MVST_DISSYN_SOS by closed-loop |
-| `mvst_dof_sos` | Generic SOSTOOLS timer-dependent output-feedback bracket |
+| `mvst_dissyn_sos` | Dissipativity-based state-feedback synthesis. |
+| `mvst_dissyn_sos_selftest` | Closed-loop tests of dissipativity-based synthesis. |
+| `mvst_dof_sos` | Timer-dependent output-feedback synthesis. |
 | `mvst_game_gamma` | Class-dispatched H-infinity game level (thin router). |
-| `mvst_game_gamma_ct` | Critical disturbance level gamma* of the H-infinity game. |
-| `mvst_game_gamma_ct_mjls` | Exact coupled critical level of the MJLS game. |
+| `mvst_game_gamma_ct` | Numerical level of the continuous-time game. |
+| `mvst_game_gamma_ct_mjls` | Coupled game estimate over a finite horizon. |
 | `mvst_game_gamma_ct_dwell` | Certified achievable H-infinity level, switched. |
-| `mvst_game_gamma_ct_poisson` | Critical level gamma* for GBM+Poisson games. |
+| `mvst_game_gamma_ct_poisson` | Finite-horizon estimate for Poisson games. |
 | `mvst_game_dre_ct` | Backward game (HJI) differential Riccati, continuous time. |
 | `mvst_game_dre_ct_poisson` | Backward game (HJI) Riccati for GBM+Poisson systems. |
 | `mvst_game_average` | Infinite-horizon average (ergodic) zero-sum game value (Chapter "Game", th:game:AC:finite / th:game:AC:suff, cor:game:AC:equiv). |
@@ -141,22 +137,22 @@ help line; the continuation is in the function's own help.
 | `mvst_game_nash` | Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system (Chapter "Game", prop:game:nash:verify, eq:game:nash:GRE). |
 | `mvst_game_sd_held` | Periodic HJI-GRE of the held-input sampled-data game. |
 | `mvst_game_gamma_sd_held` | Critical level of the held-input sampled-data game. |
-| `mvst_game_sos` | Generic SOSTOOLS state-feedback zero-sum GAME / minimax program |
+| `mvst_game_sos` | SOS conditions for state-feedback zero-sum games. |
 | `mvst_game_sos_selftest` | Validation of MVST_GAME_SOS against exact ground truth. |
 
 ### Further performance measures
 | Function | Summary |
 |---|---|
-| `mvst_perf` | Generic performance-analysis dispatcher (Chapter "Further |
+| `mvst_perf` | Performance measures for matrix-valued systems. |
 | `mvst_perf_dwell` | Dwell-time and deterministic-peak backends for MVST_PERF (Chapter "Further Performance Measures"). |
 
 ### Positive systems (copositive LP)
 | Function | Summary |
 |---|---|
-| `mvst_pos_stability` | Copositive linear-programming stability analysis for |
-| `mvst_pos_gain` | Induced-gain copositive linear programs for LTI positive |
-| `mvst_pos_stabilize` | Positivity-preserving state-feedback stabilization by |
-| `mvst_pos_supply` | General-linear-supply dissipativity by copositive linear |
+| `mvst_pos_stability` | Copositive stability tests for positive systems. |
+| `mvst_pos_gain` | Induced gains of positive systems. |
+| `mvst_pos_stabilize` | State feedback for positive systems. |
+| `mvst_pos_supply` | Copositive dissipativity tests for linear supply rates. |
 | `mvst_pos_lp` | Internal LINPROG wrapper for the positive-systems LP family. |
 | `mvst_pos_gain_sos` | Timer-dependent copositive-SOS induced-gain programs for positive impulsive / switched systems (minimum and range dwell-time), the timer-dependent branch of MVST_POS_GAIN. |
 | `mvst_pos_ms` | Second-moment (mean-square) certificates for STOCHASTIC positive systems (Chapter "Linear Positive Systems", stochastic layer): the covariance-level SDP certificates that see the Brownian and Poisson noise, which the mean-level copositive-LP layer (MVST_POS_STABILITY / _GAIN) is blind to. |
@@ -176,6 +172,7 @@ help line; the continuation is in the function's own help.
 ### Solver dispatch
 | Function | Summary |
 |---|---|
+| `mvst_sosopts` | Prepare solver options. |
 | `mvst_sossolve` | Solve a SOSTOOLS program with the backend selected by OPTS.SOLVER. |
 | `mvst_sosmatrvar` | Free (sign-indefinite) polynomial matrix variable. |
 | `mvst_sosposmatrvar` | SOS (positive-semidefinite) polynomial matrix variable. |
@@ -200,18 +197,16 @@ helpers live in `bookutil/` and are used by the example scripts only.
 
 ## Result-struct conventions
 
-Every engine returns one struct. The field names are consistent across the
-toolbox, so the same conventions apply everywhere. The recurring fields are:
+The fields below occur in several result structures.
 
 - **`res.feas`** (logical): the program was feasible / a certificate was found.
   Used by the synthesis and copositive-LP routines (`mvst_pos_*`,
-  `mvst_stabilize`, `mvst_dissyn_sos`, ...). When `res.feas` is false the
-  solution fields (`res.K`, `res.p`, ...) are empty rather than garbage.
+  `mvst_stabilize`, `mvst_dissyn_sos`, ...). When `res.feas` is false, discard any returned gains and certificates.
 - **`res.stable`** (logical): the analysis certificate holds. Returned by the
   stability analyses (`mvst_stability`, `mvst_pos_stability`).
 - **`res.gamma`** / **`res.gammastar`**: the computed level. `res.gamma` is a
   gain or cost (L2-gain, induced positive-system gain, performance measure);
-  `res.gammastar` is the critical game level (`mvst_game_gamma`).
+  `res.gammastar` is the computed game level (`mvst_game_gamma`).
 - **`res.K`** (and `res.Kd` for a jump gain): the synthesized state-feedback
   gain. Synthesis routines also return the certificate in `res.P` (a matrix
   storage / Lyapunov certificate) or `res.lambda` / `res.p` (a copositive
@@ -234,9 +229,7 @@ summary. Some synthesis routines also return a `res.cert` / `res.closedloop` /
 
 ## Error-id namespace
 
-All errors raised by the toolbox carry a structured identifier of the form
-`mvst:<area>:<reason>`; catch them by identifier, not by message text. The
-`<area>` segment mirrors the function family:
+Use the error identifier to identify the function family and the cause of an error.
 
 | Area prefix | Raised by | Typical reason |
 |---|---|---|
@@ -285,4 +278,3 @@ tolerances (`opts.reltol`, `opts.abstol`) and quadrature counts (`opts.npts`,
 dimensions eagerly and raise `mvst:System:dim` (or `:generator`) with the
 offending block named; fix the block sizes rather than the call site. `help
 mvst.System.<factory>` lists the expected shapes.
-

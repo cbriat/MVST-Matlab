@@ -119,27 +119,27 @@ $$
 
 ## Dwell-time stability
 
-When flow and reset are combined, stability holds only in a dwell-time window
-and the certificate carries the **matrix exponential** of the flow over one
-dwell-time period.
+The following tests use the transition between successive switching or reset times.
 
 ### Impulsive maximum dwell-time
 
-Take an unstable Metzler flow caught by a contractive nonnegative reset. Over one
-period the monodromy is $J e^{A \bar T}$; it is Schur only while the dwell-time
-$\bar T$ stays below a maximum $\bar T^\star$. Below that threshold the
-copositive LP
+Let $A$ be Metzler and $J$ be entrywise nonnegative. For the unstable
+flow considered here, a sufficient condition for stability for every
+dwell-time in $(0,\bar T]$ is the existence of a vector $p$ satisfying
 
 $$
-p \ge \mathbf{1},
-\qquad
-A^\top p \ge \varepsilon \mathbf{1},
-\qquad
-\bigl(J e^{A \bar T}\bigr)^\top p \le p - \varepsilon \mathbf{1}
+p \ge \mathbf{1}, \qquad A^\top p \ge \varepsilon\mathbf{1},\qquad
+J^\top e^{A^\top\bar T}p \le p-\varepsilon\mathbf{1}
 $$
 
-is feasible: $V = p^\top x$ grows along the expanding flow but the reset more
-than compensates over each cycle. With the book's running data
+for a prescribed $\varepsilon>0$. Indeed, the transition between pre-jump
+states is $e^{At}J$ and
+
+$$
+\frac{d}{dt} J^\top e^{A^\top t}p = J^\top e^{A^\top t}A^\top p \ge 0 .
+$$
+
+Hence the last inequality also holds at every shorter dwell-time. For
 $A = \begin{psmallmatrix} 0.5 & 1 \\ 0 & 0.5 \end{psmallmatrix}$,
 $J = \begin{psmallmatrix} 0.1 & 0.2 \\ 0 & 0.1 \end{psmallmatrix}$, the exact
 threshold is $\bar T^\star = 2\ln 10 \approx 4.605$:
@@ -231,8 +231,7 @@ $$
 \dot x = A x + E w, \qquad z = C x + F w,
 $$
 
-with $A$ Metzler-Hurwitz and $E, C, F \ge 0$, the induced gains are attained at
-constant inputs and are computed by linear programs.
+with $A$ Metzler-Hurwitz and $E, C, F \ge 0$, both gains can be computed by linear programming. We take zero initial state.
 
 ### The L1 gain
 
@@ -241,9 +240,9 @@ integrated (total-mass) signals,
 
 $$
 \gamma_1
-= \sup_{w \ne 0}
-\frac{\displaystyle\int_0^\infty \mathbf{1}^\top z(t)\,dt}
-     {\displaystyle\int_0^\infty \mathbf{1}^\top w(t)\,dt},
+= \sup_{0\ne w\in L_1, w\geq0}
+\frac{\displaystyle\int_0^\infty \mathbf{1}^\top z(t)dt}
+     {\displaystyle\int_0^\infty \mathbf{1}^\top w(t)dt},
 $$
 
 and it is the value of the copositive linear program
@@ -256,11 +255,10 @@ A^\top \lambda + C^\top \mathbf{1} \le 0,
 E^\top \lambda + F^\top \mathbf{1} \le \gamma \mathbf{1} .
 $$
 
-The optimum is the vertex $\lambda^\star = -(A^\top)^{-1} C^\top \mathbf{1}$,
-giving $\gamma_1 = \max$-channel of $E^\top \lambda^\star + F^\top \mathbf{1}$.
-In the **scalar (SISO)** case this equals the DC gain $C(-A)^{-1} E$ (the area
-under the nonnegative impulse response); for a MIMO system $C(-A)^{-1}E$ is a
-matrix and $\gamma_1$ is its largest **column** channel, not a single scalar.
+One optimal solution is $\lambda^\star=-(A^\top)^{-1}C^\top\mathbf{1}$.
+The gain is the largest column sum of $C(-A)^{-1}E+F$.
+It is attained by any nonzero, nonnegative integrable input supported
+on a maximizing column.
 
 ```matlab
 r = mvst_pos_gain(struct('A',[-0.9 0;0.5 -0.6],'E',[1;0],'C',[1 1]), ...
@@ -295,12 +293,10 @@ A \xi + E \mathbf{1} \le 0,
 C \xi + F \mathbf{1} \le \gamma \mathbf{1},
 $$
 
-with optimum $\xi^\star = (-A)^{-1} E \mathbf{1}$ and
-$\gamma_\infty = \max(C \xi^\star + F \mathbf{1})$. In the **scalar (SISO)** case
-this is again the DC gain, so $\gamma_1 = \gamma_\infty = C(-A)^{-1}E$; for a
-MIMO system $\gamma_\infty$ is the largest **row** channel of the DC-gain matrix,
-so in general $\gamma_1$ (worst column) and $\gamma_\infty$ (worst row) differ
-and coincide only in the scalar case shown here:
+with one optimal solution $\xi^\star=(-A)^{-1}E\mathbf{1}$.
+The gain is the largest row sum of $C(-A)^{-1}E+F$ and is attained
+with a constant unit input in each channel. For a scalar input and
+output both gains equal $C(-A)^{-1}E+F$.
 
 ```matlab
 r = mvst_pos_gain(struct('A',[-0.9 0;0.5 -0.6],'E',[1;0],'C',[1 1]), ...
@@ -312,6 +308,12 @@ Linf gain = 2.037037
 ```
 
 Select the norm with `opts.norm = 'L1'` or `'Linf'`.
+
+For switched and Markov jump systems, `F`, `Fc` and `Dw` denote the
+direct term. At a switch from mode $i$ to mode $j$ after an interval
+of length $\theta$, the conditions for the two norms are, respectively,
+$\lambda_i(\theta)\geq\lambda_j(0)$ and $\xi_j(0)\geq\xi_i(\theta)$.
+The inequalities hold componentwise.
 
 ## Dissipativity with a general linear supply: `mvst_pos_supply`
 
@@ -385,13 +387,24 @@ K =
          0   -1.0010
 ```
 
-The closed-loop drift $A + B_c K$ is Metzler with negative diagonal, hence
-positive and Hurwitz. When `opts.certify` is true (the default) the design is
+For the above gain, we have
+
+$$
+A+B_cK=-0.001 I_2.
+$$
+
+Hence, the closed-loop system is positive and exponentially stable. When `opts.certify` is true (the default) the design is
 re-checked with `mvst_pos_stability` and returned in `res.cert`. A single shared
 input column cannot in general make an arbitrary $A$ Metzler AND Hurwitz, so
 adequate actuation is required for feasibility. The impulsive class additionally
 designs a jump gain $K_d$ so that $J + B_d K_d \ge 0$ under a constant
 dwell-time.
+
+For static continuous-time gain synthesis, `mvst_pos_stabilize` requires
+zero control feedthrough (`Dc`). For the disturbance feedthrough, the
+routine uses the first nonempty field in the list `Fc`, `F`, `Dw` for
+L-infinity state feedback and in the list `Fz`, `Dw` for L1 output
+injection. The default is the zero matrix.
 
 ## Worked case study: an epidemic-like positive system
 
@@ -582,13 +595,20 @@ The gain is non-increasing in `Tmin` (a longer guaranteed dwell-time can only he
 
 ### `mvst_pos_stabilize_sos`: timer-dependent copositive synthesis
 
-`mvst_pos_stabilize_sos(sys, opts)` designs a flow gain `Kc(tau)` and a jump
-gain `Kd` that make the closed loop both positive and exponentially stable under
-a constant, minimum, or range dwell-time, through the copositive change of
-variables of the book (so the conditions are linear at each timer value). With
-`opts.norm = 'Linf'` and disturbance/output data present it additionally
-minimizes the closed-loop induced `L_inf` gain. It is reached through
-`mvst_pos_stabilize`:
+For constant, minimum and range dwell-time, `mvst_pos_stabilize_sos`
+uses a diagonal matrix $X$ and the changes of variables $U_c=K_cX$
+and $U_d=K_dX$. Stabilization requires strictly positive decrease
+slack. With `opts.norm = 'Linf'`, the program minimizes an upper bound
+on the induced gain. The matrices $C_cX+D_cU_c$ and $C_dX+D_dU_d$
+must be entrywise nonnegative. The flow and jump disturbance dimensions
+are the column counts of `Ec` and `Ed`, respectively. They may differ
+from the control dimensions.
+
+Check `res.feas` and `res.info.certified` before using the result.
+In gain mode the non-strict inequalities alone need not imply exponential
+stability, in particular when the disturbance channels vanish. The
+following example calls the timer-dependent solver through
+`mvst_pos_stabilize`.
 
 ```matlab
 s = struct('A',[3 -1;2 -1],'Ec',[0.5;0.1],'Cc',[0 1],'Fc',0.1,'J',[2 1;0 1.2], ...

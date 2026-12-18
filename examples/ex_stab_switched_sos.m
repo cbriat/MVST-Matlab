@@ -6,14 +6,15 @@ function Tstar = ex_stab_switched_sos()
 %  Two-mode switched system  dx = A_sigma x,  state continuous at switches
 %  (identity jump).  Second-moment flow operator per mode  F_i(X) = He(A_i X),
 %  adjoint  F_i*(P) = A_i' P + P A_i.  Both modes are Hurwitz but their average
-%  is unstable, so FAST switching (short dwell-time) is unstable while a
-%  sufficiently long dwell-time is stable: a genuine minimum dwell-time Tbar*.
+%  is unstable. The periodic signal with equal dwell-times destabilizes
+%  the system for sufficiently short intervals.
 %
 %  DUAL (Lyapunov) ANALYSIS with mode-indexed certificates.  On the timer,
-%  normalized to theta = tau/Tbar in [0,1], each mode carries a symmetric
+%  normalized to theta = tau/Tbar in [0,1], each mode admits a symmetric
 %  polynomial certificate P_i(theta) (degree 4).  The minimum-dwell-time
 %  conditions are
 %     flow (per mode i):   (1/Tbar) P_i' + A_i' P_i + P_i A_i <= -s I  on [0,1],
+%     after Tbar: A_i' P_i(1) + P_i(1) A_i <= -s I,
 %     switch (i -> j!=i):  P_j(0) - P_i(1) <= -s I.
 %  These are exactly the mode-indexed timer conditions of MVST_STAB_SOS_MODES
 %  with dwell type 'switched': a single-certificate program cannot express the
@@ -25,11 +26,9 @@ function Tstar = ex_stab_switched_sos()
 %  theta(1-theta); the bounds 1e-3 I <= P_i <= I (positivity + scale
 %  normalization) are imposed the same way; the switch conditions are constant
 %  matrix inequalities.  Feasibility is decided by common-slack maximization
-%  (feasible iff slack > 0); the minimum dwell-time Tbar* is found by BISECTION
-%  ON THE SOS FEASIBILITY.  CROSS-CHECKED against the exact two-mode monodromy on
-%  the lifted symmetric space (expm(A1 Tbar) then expm(A2 Tbar), lifted), whose
-%  spectral radius crosses 1 at Tbar*; the SOS and exact critical dwell-times
-%  must agree to ~1e-2 relative.
+%  The resulting sufficient dwell-time is compared with the crossing
+%  of the spectral radius for equal switching intervals. This particular
+%  example admits an independent test since A2 is the transpose of A1.
 
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
@@ -44,7 +43,7 @@ fprintf('\n==== minimum-dwell-time SWITCHED stability analysis (mode-indexed mat
 fprintf('A1 eig %s   A2 eig %s   (A1+A2) eig %s\n', ...
     mat2str(eig(A1)',3), mat2str(eig(A2)',3), mat2str(eig(A1+A2)',3));
 
-% ---------------- minimum dwell-time by bisection on the SOS feasibility ------
+% ---------------- sufficient dwell-time by SOS bisection ------
 lo = 0.3; hi = 3.0;
 assert(slackval(A1,A2,lo) <= tol, 'lower bracket already feasible');
 assert(slackval(A1,A2,hi) >  tol, 'upper bracket infeasible');
@@ -53,7 +52,7 @@ for it = 1:22
     if slackval(A1,A2,mid) > tol, hi = mid; else, lo = mid; end
 end
 Tstar = hi;
-fprintf('minimum dwell-time Tbar* = %.4f  (slack there = %.2e)\n', Tstar, slackval(A1,A2,Tstar));
+fprintf('sufficient dwell-time = %.4f  (slack there = %.2e)\n', Tstar, slackval(A1,A2,Tstar));
 
 % ---------------- cross-check: exact monodromy critical dwell-time -----------
 Texact = mono_crit(A1,A2);
@@ -68,7 +67,7 @@ rad = arrayfun(@(T) mono_radius(A1,A2,T), Tgrid);
 radAt = mono_radius(A1,A2,Tstar);
 radBelow = mono_radius(A1,A2,0.8*Tstar);
 radAbove = mono_radius(A1,A2,1.2*Tstar);
-fprintf('  monodromy radius: at 0.8 Tbar*=%.3f, at Tbar*=%.3f, at 1.2 Tbar*=%.3f\n', ...
+fprintf('  monodromy radius: at 0.8 times the bound %.3f, at the bound %.3f, at 1.2 times the bound %.3f\n', ...
     radBelow, radAt, radAbove);
 
 % ---------------- figure ----------------
@@ -81,7 +80,7 @@ plot(ax,Tstar,radAt,'o','MarkerSize',7,'MarkerFaceColor',gc.order(3,:), ...
      'MarkerEdgeColor','k','HandleVisibility','off');
 xlabel(ax,'dwell-time $\bar T$','Interpreter','latex');
 ylabel(ax,'two-cycle monodromy spectral radius','Interpreter','latex');
-title(ax,sprintf('Switched minimum dwell-time $\\bar T^\\star=%.3f$',Tstar), ...
+title(ax,sprintf('Switched system, SOS bound %.3f',Tstar), ...
     'Interpreter','latex','FontWeight','normal');
 mvst_savepdf(fig, fullfile(figdir,'sw_stab_sos.pdf'));
 

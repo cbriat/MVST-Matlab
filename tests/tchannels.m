@@ -120,16 +120,17 @@ classdef tchannels < matlab.unittest.TestCase
         %  game (HJI) diffusion fold, independent cross-checks
         % ================================================================= %
         function gameCtDiffusionMatchesMjlsOneMode(tc)
-            % INDEPENDENT cross-check: the ct game DRE (mvst_game_dre_ct) fold is
+            % INDEPENDENT cross-check: the algebraic CT game calculation is
             % compared against the one-mode MJLS game backend, which uses its own
             % coupled-Riccati rhs (a separate implementation), not the same path.
             % The channel is sized so a wrong fold shifts the level well beyond
-            % the tolerance (the two correct backends agree to ~1e-4): a 1.5x fold
-            % perturbation was verified to move the ct level by ~4% > RelTol.
+            % the tolerance.
             A = [-0.5 1; -1 -0.5]; Bu = [0; 1]; Bw = [0; 1];
             Q = eye(2); Ru = 1; Cc = {0.6 * eye(2)};
             g    = mvst_game_gamma_ct(A, Bu, Bw, Q, Ru, 30, Cc);
-            gref = mvst_game_gamma_ct_mjls({A}, Bu, Bw, Q, Ru, 0, 30, {Cc});
+            % Compare with the independent finite-horizon computation.
+            % A horizon of 30 underestimates the algebraic level by 0.6%.
+            gref = mvst_game_gamma_ct_mjls({A}, Bu, Bw, Q, Ru, 0, 1000, {Cc}, {}, 1e-6);
             tc.verifyEqual(g, gref, 'RelTol', 5e-3, ...
                 'ct game diffusion level must equal the one-mode MJLS game level.');
             tc.verifyTrue(isfinite(g) && g > 0);

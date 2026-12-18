@@ -3,8 +3,7 @@
 The Matrix-Valued Systems Toolbox (MVST) is the companion MATLAB toolbox for the monograph **_Linear Hermitian
 Matrix-Valued Dynamical Systems_** by Corentin Briat. It is a reusable solver
 library for the analysis and synthesis of linear matrix-valued (impulsive and
-stochastic) dynamical systems, and it reproduces every numerical example and
-figure of the book.
+stochastic) dynamical systems. The examples illustrate selected results of the book.
 
 This manual is written in author order: it starts from installation, then
 building a system, then walks through the analysis and synthesis problems in
@@ -13,18 +12,16 @@ optimal control, steering, dissipativity, games, synthesis, positive systems,
 further performance measures), and closes with a full API
 reference.
 
-Every code snippet in this manual has been run in MATLAB (R2025a) and is shown
-with its actual output. No numbers are invented. (Solver diagnostics are
-suppressed in the displayed outputs.)
+The examples use MATLAB R2025a. See the README for the limitations of
+this release candidate, in particular for games, gains and optimal control.
 
 ## What the toolbox is
 
 The toolbox handles five system classes: the continuous-time diffusion, the
 Markov-jump linear system (MJLS), the sampled-data / impulsive system, the
-Poissonian-jump diffusion, and the dwell-time switched system. For each class
-it provides:
+Poissonian-jump diffusion, and the dwell-time switched system. The available methods depend on the class.
 
-- **exact** engines (closed-form, Riccati, or spectral): stability,
+- Closed-form, Riccati and spectral methods: stability,
   stabilization, L2-gain, games, optimal control over three horizons,
   covariance steering, and further performance measures;
 - **sum-of-squares (SOS)** relaxations for the dwell-time-constrained problems
@@ -62,10 +59,10 @@ equations and margin conventions, opens [Systems](02-systems.md) and
 
 | Chapter | File | Topic | Book chapter |
 |---|---|---|---|
-| 01 | [Getting started](01-getting-started.md) | one-step install (bundled solvers), `mvst_setup`, the six-row solver doctor, the `nosdp` option, tests | (front matter) |
+| 01 | [Getting started](01-getting-started.md) | installation and solver requirements, `mvst_setup`, the six-row solver doctor, the `nosdp` option, tests | (front matter) |
 | 02 | [Systems](02-systems.md) | building models: the `mvst.System` factories, options, error ids | Hermitian Spaces, Cones, and Matrix-Valued Systems |
 | 03 | [Stability](03-stability.md) | exact analysis and dwell-time SOS | Stability |
-| 04 | [Stabilization](04-stabilization.md) | exact synthesis and SOS synthesis | Stabilization |
+| 04 | [Stabilization](04-stabilization.md) | Riccati and SOS synthesis | Stabilization |
 | 05 | [Optimal control](05-optimal-control.md) | finite / infinite / average horizons and the SOS layer | Linear-Cost Optimal Control |
 | 06 | [Steering](06-steering.md) | finite-time covariance steering | Steering |
 | 07 | [Dissipativity](07-dissipativity.md) | L2-gain, passivity, dissipativity SOS | Dissipativity |
@@ -73,7 +70,7 @@ equations and margin conventions, opens [Systems](02-systems.md) and
 | 09 | [Dissipative synthesis](09-dissipative-synthesis.md) | dissipative state-feedback SOS | Dissipativity-Based Synthesis |
 | 10 | [Positive systems](10-positive-systems.md) | the copositive-LP family | Linear Positive Systems |
 | 11 | [Further performance measures](11-performance.md) | H2, energy-to-peak, peak, peak-to-peak, dwell-time tubes | Further Performance Measures |
-| 13 | [API reference](13-api-reference.md) | every public function with its help summary | (all) |
+| 12 | [API reference](13-api-reference.md) | every public function with its help summary | (all) |
 
 ## Conventions used in this manual
 
@@ -81,16 +78,7 @@ equations and margin conventions, opens [Systems](02-systems.md) and
   call the one-line methods (`S.stability()`, `S.l2gain()`, and so on). The
   underlying `mvst_*` engines are named where they matter and fully listed in
   the [API reference](13-api-reference.md).
-- **Exact versus SOS.** "Exact" means a closed-form / Riccati / spectral engine
-  that needs only base MATLAB. "SOS" means a sum-of-squares relaxation that
-  requires SOSTOOLS and an SDP backend (see [Getting started](01-getting-started.md)).
-  Where both exist, the manual shows the SOS value next to the exact one.
-- **Result structs.** Every analysis or synthesis routine returns a struct with
-  documented fields; the manual reads the field that answers the question
-  (`.stable`, `.gamma`, `.gammastar`, `.cost`, `.feas`, and so on).
-- **Solver diagnostics elided.** SOSTOOLS and SeDuMi print per-solve
-  diagnostics. In this manual those lines are suppressed so only the result is
-  shown; when you run the snippet yourself you will additionally see the solver
-  chatter.
-- No em-dashes are used anywhere in this manual (commas, colons, and
-  parentheses instead), matching the book's own convention.
+- The SOS routines require SOSTOOLS and a solver. See the installation
+  instructions for the available solvers and the `nosdp` option.
+- The examples omit most solver diagnostics. Inspect the solver status
+  before using a gain or a certificate.

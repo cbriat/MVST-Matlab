@@ -56,13 +56,27 @@ function res = mvst_game_mixed(sys, opts)
         %     (done first so the control is warm-started at the H2 design before
         %     the bounded-real leg evaluates the closed-loop disturbance gain)
         mdH2 = mkmode(A + Bw*Kw, Bu, Q, Ru, Su, Ac, hasAc);
-        [P2, Ku] = mvst_care_ct(mdH2, careopts);
+        try
+            [P2, Ku] = mvst_care_ct(mdH2, careopts);
+        catch err
+            if ~any(strcmp(err.identifier,{'mvst:care_ct:converge','mvst:dre_ct:incomplete'}))
+                rethrow(err);
+            end
+            feasible = false; break
+        end
         if any(~isfinite(P2(:))) || norm(P2,'fro') > 1e8
             feasible = false; break;
         end
         % --- H-infinity leg (control closed at Ku): min -||z||^2+gamma^2||w||^2
         mdH = mkmode(A + Bu*Ku, Bw, -Q, (g^2)*eye(size(Bw,2)), [], Ac, hasAc);
-        [PhinfMin, KwMin] = mvst_care_ct(mdH, careopts);
+        try
+            [PhinfMin, KwMin] = mvst_care_ct(mdH, careopts);
+        catch err
+            if ~any(strcmp(err.identifier,{'mvst:care_ct:converge','mvst:dre_ct:incomplete'}))
+                rethrow(err);
+            end
+            feasible = false; break
+        end
         Pinf = -PhinfMin;  Kw = KwMin;      % bounded-real dual, worst-case gain
         if any(~isfinite(Pinf(:))) || norm(Pinf,'fro') > 1e8
             feasible = false; break;        % below the Hinf-critical level: blow-up

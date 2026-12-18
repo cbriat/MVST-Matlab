@@ -1,14 +1,13 @@
 function [P, K, info] = mvst_care_ct(md, opts)
 %MVST_CARE_CT  Infinite-horizon CT I-GRE (stochastic ARE) for one mode.
 %   [P,K,info] = MVST_CARE_CT(MD) computes the stabilizing solution of the
-%   algebraic I-GRE G(P)=0 (see MVST_RIC_CT) and the optimal gain K, by the
-%   monotone-limit construction of the monograph: integrate the differential
-%   I-GRE backward from P(T)=0 over a growing horizon until the residual is
-%   negligible.  This needs only ODE integration (no toolboxes) and mirrors
-%   the theory (P_T increases monotonically to P_inf).
-%
-%   OPTS (optional struct) fields: tol (default 1e-9), Tstart (5),
-%   Tmax (400), reltol (1e-9).  INFO returns .residual, .horizon, .iters.
+%   algebraic equation with a positive definite input block. The gain is
+%   optimal among stabilizing controls under the usual LQ hypotheses.
+%   With an undetectable state penalty, minimization over unrestricted
+%   controls may have a different solution. The solver checks the equation
+%   and the second-moment generator, including the Poisson reset terms.
+%   OPTS.tol (default 1e-9) controls the equation error. OPTS.Tstart (5),
+%   Tmax (400) and reltol (1e-9) control the backward integrations.
 %
 %   Example:
 %       md = mvst_mode([-1 0.5; 0 -2], [1;1], eye(2), 1);
@@ -29,19 +28,38 @@ T      = getf(opts,'Tstart',5);
 Tmax   = getf(opts,'Tmax',400);
 reltol = getf(opts,'reltol',1e-9);
 
-P = zeros(md.n);  res = inf;  it = 0;
-while res > tol && T <= Tmax
-    it = it + 1;
-    [~,~,P] = mvst_dre_ct(md, T, zeros(md.n), reltol);
-    res = norm(mvst_ric_ct(P, md), 'fro');
-    T = T * 1.6;
-end
-[~, K] = mvst_ric_ct(P, md);
-info = struct('residual', res, 'horizon', T/1.6, 'iters', it);
-if res > tol
-    warning('mvst:care_ct:converge', ...
-        'I-GRE residual %.2e exceeds tol %.1e (horizon %.1f). Check stabilizability/detectability.', ...
-        res, tol, T/1.6);
+validateattributes(T,{'numeric'},{'scalar','real','finite','positive'});
+validateattributes(Tmax,{'numeric'},{'scalar','real','finite','>=',T});
+validateattributes(tol,{'numeric'},{'scalar','real','finite','positive'});
+n = md.n; U = mvst_svecbasis(n);
+Z = zeros(n); it = 0;
+while true
+    it = it+1;
+    [~,~,P] = mvst_dre_ct(md,T,Z,reltol);
+    % On the stabilizing branch the derivative is the adjoint of the
+    % closed-loop second-moment generator. Refine by Newton iteration.
+    for j=1:16
+        [G,K] = mvst_ric_ct(P,md);
+        L = mvst_oc_generator(md,K);
+        abscissa = max(real(eig(L)));
+        if abscissa >= -100*eps(norm(L,1)); break; end
+        err = norm(G,'fro');
+        if err <= tol
+            info = struct('residual',err,'horizon',T,'iters',it,'abscissa',abscissa);
+            return
+        end
+        if rcond(L)<eps; break; end
+        step = U*(L.'\(U.'*G(:)));
+        P = P-reshape(step,n,n);
+        P = (P+P.')/2;
+    end
+    if (~any(md.B(:)) && ~any(md.Bc(:)) && abscissa>=0) || T>=Tmax
+        error('mvst:care_ct:converge','No stabilizing solution was verified within the specified limits.');
+    end
+    % A zero terminal matrix can give an unstable stationary solution
+    % when an unstable mode is unpenalized. Try a positive terminal matrix.
+    if abscissa>=0 && norm(G,'fro')<=tol; Z = eye(n); end
+    T = min(1.6*T,Tmax);
 end
 end
 

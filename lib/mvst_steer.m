@@ -8,49 +8,42 @@ function res = mvst_steer(sys, Xf, T, opts)
 %   the M for which Sigma(T;M)=XF by the damped Newton core MVST_STEER_NEWTON.
 %   RES = MVST_STEER(SYS,XF,T,OPTS) passes options (see below).
 %
-%   This is the class-dispatched wrapper around the shared Newton core
-%   MVST_STEER_NEWTON.  It absorbs the per-class terminal-gap closures and
-%   forward covariance propagators that previously lived inline in the steering
-%   example scripts, and retires the dead single-class MVST_STEER_CT.
-%
 %   CLASS SELECTION.  OPTS.class chooses the system class; when omitted it is
 %   inferred from SYS.  Supported classes and the SYS layout each expects:
 %
 %     'ct'       single-mode continuous-time diffusion.  SYS is an MVST_MODE
-%                or a single-mode MVST_SYSTEM.  Backward: MVST_DRE_CT.
+%                or a single-mode MVST_SYSTEM.
 %     'mjls'     Markov-jump diffusion.  SYS is a multi-mode MVST_SYSTEM
-%                (.modes,.Pi,.pi0).  Backward: the coupled MVST_SOLVE_FINITE
-%                (or MVST_SOLVE_FINITE_TV when the modes are time-varying).
+%                (.modes,.Pi,.pi0).
 %                Forward: the coupled per-mode moment equation, aggregate
 %                Sigma = sum_i X_i started from pi0(i)*X0.
 %     'switched' dwell-time switched diffusion.  SYS = struct('modes',{modes},
 %                'Tdwell',Td).  Backward: the mode-dependent I-GRE integrated
-%                through the schedule (MVST_RIC_CT / MVST_RIC_CT_TV).
+%                through the schedule with a restart at each switch.
 %     'sd'       sampled-data (zero-order-hold) control.  SYS = struct('A','B',
 %                'Ac','Bc','Q','R','Tbar').  Backward: the impulsive I-GRE on
 %                the augmented state z=[x;u]; forward: augmented covariance with
 %                sample-and-hold resets.  A time-varying flow is supplied by
-%                making SYS.A a function handle @(t).
+%                making SYS.A a function handle @(t). The input starts at
+%                zero. At each interior sample, x+ = J*x- (default J = I)
+%                and u+ = K*x-. The input block must be positive definite.
+%                The calculation excludes additive forcing.
 %     'poisson'  GBM + Poissonian-jump diffusion.  SYS = struct('A','B','Cc',
 %                'Dc','Jc','lam','Q','R') with Cc,Dc,Jc cell arrays of the
-%                diffusion / jump channels and lam the rate vector.  Backward:
-%                MVST_DRE_CT_POISSON.
+%                diffusion / jump channels and lam the rate vector.
 %
-%   Time-varying variants ('mjls','switched','sd') are detected automatically
-%   when the relevant drift is a function handle, or forced by OPTS.tv.
+%   A function handle for the drift selects the time-varying equations.
+%   Use a numeric zero for W or omit it. Additive forcing is unsupported.
+%   Switched systems cycle through the given modes in order. The common
+%   reset J applies at interior switches only.
 %
 %   OPTS fields (all optional):
 %     .class  one of the strings above (default: inferred from SYS).
-%     .tv     force the time-varying path (default: auto-detected).
+%     .tv     accepted for compatibility. Coefficients may be functions of time.
 %     .X0     initial state covariance.  Defaults to the mode's .X0 for 'ct'
 %             and 'mjls'; REQUIRED for 'switched', 'sd', 'poisson'.
-%     .M0     initial Newton multiplier (default zeros(n)).  For hard targets
-%             the isotropic default M0=0 can leave the damped Newton stranded at
-%             a large terminal gap (the trial step drives the backward Riccati
-%             into finite escape, then the line search stalls); passing an M0 in
-%             the solution basin restores quadratic convergence.  The
-%             sampled-data and Poissonian-jump steering examples set it for this
-%             reason.
+%     .M0     initial Newton multiplier (default zeros(n)). An
+%             inadmissible initial guess is retried once from zero.
 %     .tol    Newton gap tolerance (default 1e-7, via MVST_STEER_NEWTON).
 %     .maxit  Newton iteration cap (default 60, via MVST_STEER_NEWTON).
 %
@@ -65,6 +58,8 @@ function res = mvst_steer(sys, Xf, T, opts)
 %     .iters  Newton iterations taken,
 %     .hist   gap-norm history,
 %     .class  the resolved class string.
+%     .pivots for 'sd', smallest eigenvalue of each input block, in time order.
+%   For all classes, failure to reach the target within OPTS.tol raises an error.
 %
 %   See also MVST_STEER_NEWTON, MVST_STEER_ELLIPSE, MVST_STEER_COMPONENTS.
 if nargin < 4; opts = struct(); end
@@ -78,33 +73,46 @@ end
 if size(Xf,1) ~= size(Xf,2)
     error('mvst:steer:target', 'XF (target covariance) must be square.');
 end
-cls = lower(mvst_getf(opts,'class', infer_class(sys)));
-
+validateattributes(T,{'numeric'},{'real','finite'});
+% The object interface stores sampling, switching and jump data on modes.
+if isfield(sys,'modes')
+    modes = sys.modes;
+else
+    modes = {sys};
+end
+for j = 1:numel(modes)
+    W = mvst_getf(modes{j},'W',0);
+    if isa(W,'function_handle') || any(W(:))
+        error('mvst:steer:forcing','Steering requires zero additive forcing.');
+    end
+    if ~isempty(mvst_getf(modes{j},'BJf',[])) || ~isempty(mvst_getf(modes{j},'BJ',[]))
+        error('mvst:steer:jumpInput','Controlled jump maps are unsupported.');
+    end
+end
+if isfield(sys,'modes')
+    first = sys.modes{1};
+    if isfield(first,'Td')
+        sys.Td = first.Td;
+    elseif isscalar(sys.modes) && (isfield(first,'Tbar') || isfield(first,'lamf'))
+        sys = first;
+    end
+end
+cls = lower(mvst_getf(opts,'class',infer_class(sys)));
 switch cls
-    case 'ct'
-        if isfield(sys,'modes'); md = sys.modes{1}; else; md = sys; end
-        n = md.n; X0 = mvst_getf(opts,'X0', md.X0);
-        term = @(M) term_ct(M, md, T, X0, n);
-    case 'mjls'
-        n = sys.n; X0 = mvst_getf(opts,'X0', sys.modes{1}.X0);
-        tv = mvst_getf(opts,'tv', isa(sys.modes{1}.A,'function_handle'));
-        if tv; term = @(M) term_mjls_tv(M, sys, T, X0, n);
-        else;  term = @(M) term_mjls(M, sys, T, X0, n); end
-    case 'switched'
-        modes = sys.modes; Td = mvst_getf(sys,'Tdwell', mvst_getf(sys,'Td',[]));
-        n = modes{1}.n; X0 = req_X0(opts, cls);
-        tv = mvst_getf(opts,'tv', isa(modes{1}.A,'function_handle'));
-        if tv; term = @(M) term_sw_tv(M, modes, Td, T, X0, n);
-        else;  term = @(M) term_sw(M, modes, Td, T, X0, n); end
     case 'sd'
         n = size(mvst_evalc(sys.A,0),1); m = size(sys.B,2);
         X0 = req_X0(opts, cls);
-        tv = mvst_getf(opts,'tv', isa(sys.A,'function_handle'));
-        if tv; term = @(M) term_sd_tv(M, sys, T, X0, n, m);
-        else;  term = @(M) term_sd(M, sys, T, X0, n, m); end
-    case 'poisson'
-        n = size(sys.A,1); X0 = req_X0(opts, cls);
-        term = @(M) term_poisson(M, sys, T, X0, n);
+        validateattributes(sys.Tbar,{'numeric'},{'real','scalar','positive','finite'});
+        term = @(M) term_sd(M, sys, T, X0, n, m);
+    case {'ct','mjls','switched','poisson'}
+        cfg = flow_data(sys,cls,T);
+        n = cfg.n;
+        if ismember(char(cls),{'ct','mjls'})
+            X0 = mvst_getf(opts,'X0',mvst_evalc(mvst_getf(cfg.modes{1},'X0',eye(n)),0));
+        else
+            X0 = req_X0(opts,cls);
+        end
+        term = @(M) term_flow(M,cfg,X0);
     otherwise
         error('mvst:steer:class','Unknown steering class ''%s''.', cls);
 end
@@ -114,9 +122,40 @@ M0 = mvst_getf(opts,'M0', zeros(n));
 nopts = struct();
 if isfield(opts,'tol');   nopts.tol   = opts.tol;   end
 if isfield(opts,'maxit'); nopts.maxit = opts.maxit; end
-[M, hist, it] = mvst_steer_newton(gapfn, M0, n, nopts);
-
-[~, tg, Sig, K] = term(M);
+for value = {M0,X0,Xf}
+    validateattributes(value{1},{'numeric'},{'real','finite','size',[n n]});
+    if ~issymmetric(value{1})
+        error('mvst:steer:symmetry','M0, X0 and Xf must be symmetric.');
+    end
+end
+tol = mvst_getf(nopts,'tol',1e-7);
+validateattributes(tol,{'numeric'},{'scalar','finite','real','positive'});
+validateattributes(mvst_getf(nopts,'maxit',60),{'numeric'}, ...
+    {'scalar','integer','finite','positive'});
+% A rejected trial may stop ode45 before the prescribed endpoint.
+% Check both endpoints explicitly and restore the caller's warning state.
+state = warning('off','MATLAB:ode45:IntegrationTolNotMet');
+restore = onCleanup(@() warning(state));
+if any(M0(:)) && any(~isfinite(gapfn(mvst_vech(M0))))
+    warning('mvst:steer:restart','Inadmissible M0. Retrying from zero.');
+    M0 = zeros(n);
+end
+[M,hist,it] = mvst_steer_newton(gapfn,M0,n,nopts);
+if strcmp(cls,'sd')
+    [terminal,tg,Sig,K,pivots] = term(M);
+    res.pivots = pivots;
+else
+    [terminal,tg,Sig,K] = term(M);
+    pivots = [];
+end
+% Recompute the gap for the returned multiplier, including on the last step.
+finalGap = norm(mvst_vech(terminal-Xf));
+if ~isfinite(finalGap) || finalGap >= tol || any(~isfinite(pivots) | pivots<=0)
+    error('mvst:steer:noConvergence', ...
+        'No admissible solution after %d iterations (gap %.3g, tolerance %.3g).', ...
+        it,finalGap,tol);
+end
+hist(end) = finalGap;
 res.M = M; res.t = tg; res.Sigma = Sig; res.K = K;
 res.res = hist(end); res.iters = it; res.hist = hist; res.class = cls;
 end
@@ -125,7 +164,7 @@ end
 %  Class inference / small utilities                                       %
 % ======================================================================= %
 function cls = infer_class(sys)
-if isfield(sys,'Jc') || isfield(sys,'lam')
+if isfield(sys,'Jc') || isfield(sys,'lam') || isfield(sys,'lamf')
     cls = 'poisson';
 elseif isfield(sys,'Tbar')
     cls = 'sd';
@@ -150,400 +189,263 @@ S = reshape(v, n, n);  S = (S + S.')/2;
 end
 
 % ======================================================================= %
-%  CT: single-mode continuous-time diffusion                               %
+% Continuous-time, Markov jump, switched and Poisson steering
 % ======================================================================= %
-function [SigT, tg, Sig, K] = term_ct(M, md, T, X0, n)
-rt = 1e-8; m = md.m;
-[tb, ~, ~, Kt] = mvst_dre_ct(md, T, M, rt);
-Kmat = reshape(Kt, m*n, numel(tb)).';
-Kfun = @(t) reshape(interp1(tb, Kmat, min(max(t,tb(1)),tb(end)), 'pchip'), m, n);
-tg = linspace(0, T, 200);
-[~, Sv] = ode45(@(t,sv) ct_fwd(sv, Kfun(t), md, n), tg, X0(:), ...
-                odeset('RelTol',rt,'AbsTol',rt*1e-2));
-Sig = zeros(n,n,numel(tg));
-for k = 1:numel(tg); Sig(:,:,k) = symm(Sv(k,:).', n); end
-SigT = Sig(:,:,end);
-if nargout > 3
-    K = zeros(m,n,numel(tg));
-    for k = 1:numel(tg); K(:,:,k) = Kfun(tg(k)); end
+function c = flow_data(s,cls,T)
+c.markov = strcmp(cls,'mjls');
+c.modes = mvst_getf(s,'modes',{s});
+c.n = size(mvst_evalc(c.modes{1}.A,0),1);
+c.J = eye(c.n);
+c.edges = [0 T];
+c.Pi = 0;
+c.pi0 = 1;
+c.rates = [];
+c.grid = linspace(0,T,200);
+switch cls
+    case 'mjls'
+        c.Pi = s.Pi;
+        c.pi0 = s.pi0;
+        c.grid = linspace(0,T,160);
+    case 'switched'
+        Td = mvst_getf(s,'Tdwell',mvst_getf(s,'Td',[]));
+        if isempty(Td)
+            error('mvst:steer:schedule','Specify a positive switching interval Td.');
+        end
+        validateattributes(Td,{'numeric'},{'real','finite','positive','scalar'});
+        sw = Td:Td:T;
+        c.edges = [0 sw(sw<T-4*eps(T)) T];
+        c.J = mvst_getf(s,'J',c.J);
+    case 'poisson'
+        c.grid = linspace(0,T,160);
+        if isfield(s,'lamf')
+            c.rates = s.lamf;
+            c.jumps = s.Jf;
+        else
+            c.rates = s.lam;
+            c.jumps = cat(3,s.Jc{:});
+            s.Ac = cat(3,s.Cc{:});
+            s.Bc = cat(3,s.Dc{:});
+            c.modes = {s};
+        end
+        validateattributes(c.rates,{'numeric'},{'real','finite','nonnegative','vector'});
+        if size(c.jumps,3)~=numel(c.rates)
+            error('mvst:steer:rates','Specify one rate for each jump map.');
+        end
 end
 end
 
-function ds = ct_fwd(sv, K, md, n)
-S = symm(sv, n);
-Acl = md.A + md.B*K; dS = Acl*S + S*Acl.';
-for l = 1:md.Nc
-    Lc = md.Ac(:,:,l) + md.Bc(:,:,l)*K; dS = dS + Lc*S*Lc.';
-end
-ds = dS(:);
-end
-
-% ======================================================================= %
-%  MJLS: Markov-jump diffusion (constant)                                  %
-% ======================================================================= %
-function [SigT, tg, Sig, K] = term_mjls(M, sys, T, X0, n)
-Mn = numel(sys.modes); m = sys.m; sys.ZT = M;
-rf = mvst_solve_finite(sys, T);                 % coupled K_i(t)
-tg = linspace(0, T, 160);
-y0 = zeros(Mn*n*n,1);
-for i = 1:Mn; Xi0 = sys.pi0(i)*X0; y0((i-1)*n*n+1:i*n*n) = Xi0(:); end
-[~, Y] = ode45(@(t,y) mjls_rhs(t,y,sys,rf,n,m,Mn), tg, y0, ...
-               odeset('RelTol',1e-7,'AbsTol',1e-9, ...
-                      'Events',@(tt,yy) mvst_odecap(yy,1e8)));
-if size(Y,1) < numel(tg)
-    Y = [Y; repmat(Y(end,:), numel(tg) - size(Y,1), 1)];
-end
-Sig = zeros(n,n,numel(tg));
-for k = 1:numel(tg)
-    Sk = zeros(n);
-    for i = 1:Mn; Xi = reshape(Y(k,(i-1)*n*n+1:i*n*n),n,n); Sk = Sk + Xi; end
-    Sig(:,:,k) = (Sk+Sk.')/2;
-end
-SigT = Sig(:,:,end);
-if nargout > 3; K = mjls_gains(rf, tg, m, n, Mn); end
-end
-
-function dy = mjls_rhs(t, y, sys, rf, n, m, Mn)
-Pi = sys.Pi; X = cell(1,Mn);
-for i = 1:Mn; Xi = reshape(y((i-1)*n*n+1:i*n*n),n,n); X{i} = (Xi+Xi.')/2; end
-dy = zeros(Mn*n*n,1);
-tt = min(max(t,rf.t(1)),rf.t(end));
-for i = 1:Mn
-    md = sys.modes{i};
-    Ki = reshape(interp1(rf.t, reshape(rf.K{i},m*n,[]).', tt, 'pchip'), m, n);
-    Acl = md.A + md.B*Ki; dX = Acl*X{i} + X{i}*Acl.';
-    for l = 1:md.Nc; Lc = md.Ac(:,:,l)+md.Bc(:,:,l)*Ki; dX = dX + Lc*X{i}*Lc.'; end
-    for j = 1:Mn; dX = dX + Pi(j,i)*X{j}; end     % Markov coupling
-    dy((i-1)*n*n+1:i*n*n) = dX(:);
-end
-end
-
-% ======================================================================= %
-%  MJLS: Markov-jump diffusion (time-varying)                              %
-% ======================================================================= %
-function [SigT, tg, Sig, K] = term_mjls_tv(M, sys, T, X0, n)
-Mn = numel(sys.modes); m = sys.m; sys.ZT = M;
-rf = mvst_solve_finite_tv(sys, T);              % coupled K_i(t), time-varying
-tg = linspace(0, T, 160);
-y0 = zeros(Mn*n*n,1);
-for i = 1:Mn; Xi0 = sys.pi0(i)*X0; y0((i-1)*n*n+1:i*n*n) = Xi0(:); end
-[~, Y] = ode45(@(t,y) mjls_rhs_tv(t,y,sys,rf,n,m,Mn), tg, y0, ...
-               odeset('RelTol',1e-7,'AbsTol',1e-9, ...
-                      'Events',@(tt,yy) mvst_odecap(yy,1e8)));
-if size(Y,1) < numel(tg)
-    Y = [Y; repmat(Y(end,:), numel(tg) - size(Y,1), 1)];
-end
-Sig = zeros(n,n,numel(tg));
-for k = 1:numel(tg)
-    Sk = zeros(n);
-    for i = 1:Mn; Xi = reshape(Y(k,(i-1)*n*n+1:i*n*n),n,n); Sk = Sk + Xi; end
-    Sig(:,:,k) = (Sk+Sk.')/2;
-end
-SigT = Sig(:,:,end);
-if nargout > 3; K = mjls_gains(rf, tg, m, n, Mn); end
-end
-
-function dy = mjls_rhs_tv(t, y, sys, rf, n, m, Mn)
-Pi = sys.Pi; X = cell(1,Mn);
-for i = 1:Mn; Xi = reshape(y((i-1)*n*n+1:i*n*n),n,n); X{i} = (Xi+Xi.')/2; end
-dy = zeros(Mn*n*n,1);
-tt = min(max(t,rf.t(1)),rf.t(end));
-for i = 1:Mn
-    md = sys.modes{i};
-    Ki = reshape(interp1(rf.t, reshape(rf.K{i},m*n,[]).', tt, 'pchip'), m, n);
-    A = mvst_evalc(md.A,t);                     % time-varying flow drift
-    Acl = A + mvst_evalc(md.B,t)*Ki; dX = Acl*X{i} + X{i}*Acl.';
-    Ac = mvst_evalc(md.Ac,t); Bc = mvst_evalc(md.Bc,t);
-    for l = 1:size(Ac,3); Lc = Ac(:,:,l)+Bc(:,:,l)*Ki; dX = dX + Lc*X{i}*Lc.'; end
-    for j = 1:Mn; dX = dX + Pi(j,i)*X{j}; end   % Markov coupling
-    dy((i-1)*n*n+1:i*n*n) = dX(:);
-end
-end
-
-function K = mjls_gains(rf, tg, m, n, Mn)
-K = cell(1,Mn);
-for i = 1:Mn
-    Ki = zeros(m,n,numel(tg));
-    Kmat = reshape(rf.K{i}, m*n, []).';
-    for k = 1:numel(tg)
-        tt = min(max(tg(k),rf.t(1)),rf.t(end));
-        Ki(:,:,k) = reshape(interp1(rf.t, Kmat, tt, 'pchip'), m, n);
+function [SigT,tg,Sig,K] = term_flow(M,c,X0)
+% Integrate P separately on each flow interval. Evaluate P by the ODE
+% interpolant when computing the feedback, also in the forward equation.
+n = c.n; count = numel(c.pi0); N = numel(c.edges)-1;
+tg = c.grid; Sig = []; K = []; SigT = inf(n);
+sol = cell(1,N); active = cell(1,N);
+opts = odeset('RelTol',1e-10,'AbsTol',1e-12);
+try
+    p = repmat(M(:),count,1);
+    for k = N:-1:1
+        if c.markov
+            modes = c.modes;
+        else
+            modes = c.modes(1+mod(k-1,numel(c.modes)));
+        end
+        active{k} = modes;
+        ab = c.edges(k:k+1);
+        B = ode45(@(t,y) flow_rhs(t,y,c,modes,[]),fliplr(ab),p,opts);
+        if B.x(end)~=ab(1); return; end
+        sol{k} = B;
+        if k>1
+            left = c.J.'*symm(B.y(:,end),n)*c.J;
+            p = left(:);
+        end
     end
-    K{i} = Ki;
-end
-end
-
-% ======================================================================= %
-%  Switched diffusion (constant)                                           %
-% ======================================================================= %
-function [SigT, tg, Sig, K] = term_sw(M, modes, Td, T, X0, n)
-sw = Td:Td:(T-1e-9); edges = [0 sw T];
-seq = 1 + mod(0:numel(edges)-2, numel(modes));      % active mode per interval
-rt = 1e-8;
-oo = odeset('RelTol',rt,'AbsTol',rt*1e-2, ...
-            'Events',@(tt,pv) mvst_odecap(pv, 1e8));
-
-% backward: P continuous across switches, P(T)=M
-tb = []; Pb = zeros(n,n,0); Pcur = M;
-for i = numel(edges)-1:-1:1
-    md = modes{seq(i)};
-    [ts, Pv] = ode45(@(t,pv) reshape(-mvst_ric_ct(reshape(pv,n,n),md),[],1), ...
-                     [edges(i+1) edges(i)], Pcur(:), oo);
-    [ts, ix] = sort(ts); Pv = Pv(ix,:);
-    for k = 1:numel(ts); Pk = reshape(Pv(k,:),n,n); Pb(:,:,end+1) = (Pk+Pk.')/2; end %#ok<AGROW>
-    tb = [tb; ts];                                  %#ok<AGROW>
-    Pcur = reshape(Pv(1,:),n,n); Pcur = (Pcur+Pcur.')/2;
-end
-[tb, ix] = sort(tb); Pb = Pb(:,:,ix);
-[tb, iu] = unique(tb); Pb = Pb(:,:,iu);             % drop duplicate switch-boundary times
-Pmat = reshape(Pb, n*n, []).';                      % nt x n^2 for interpolation
-
-% forward: Sigma(0)=X0, mode-dependent closed loop using the gain from P(t)
-tg = linspace(0, T, 200);
-[~, Sv] = ode45(@(t,sv) sw_fwd(t,sv,modes,seq,Td,tb,Pmat,n), tg, X0(:), oo);
-if size(Sv,1) < numel(tg)
-    Sv = [Sv; repmat(Sv(end,:), numel(tg) - size(Sv,1), 1)];
-end
-Sig = zeros(n,n,numel(tg));
-for k = 1:numel(tg); Sk = reshape(Sv(k,:),n,n); Sig(:,:,k) = (Sk+Sk.')/2; end
-SigT = Sig(:,:,end);
-if nargout > 3
-    m = modes{1}.m; K = zeros(m,n,numel(tg));
-    for k = 1:numel(tg)
-        mi = seq(min(floor(tg(k)/Td)+1, numel(seq)));
-        P = reshape(interp1(tb, Pmat, min(max(tg(k),tb(1)),tb(end)), 'pchip'), n, n);
-        [~, Kk] = mvst_ric_ct((P+P.')/2, modes{mi}); K(:,:,k) = Kk;
+    x = kron(c.pi0(:),X0(:));
+    if nargout>1
+        Sig = zeros(n,n,numel(tg));
+        gains = cell(1,count);
     end
-end
-end
-
-function ds = sw_fwd(t, sv, modes, seq, Td, tb, Pmat, n)
-S = reshape(sv,n,n); S = (S+S.')/2;
-m = seq(min(floor(t/Td)+1, numel(seq))); md = modes{m};
-P = reshape(interp1(tb, Pmat, min(max(t,tb(1)),tb(end)), 'pchip'), n, n);
-[~, K] = mvst_ric_ct((P+P.')/2, md);
-Acl = md.A + md.B*K; dS = Acl*S + S*Acl.';
-for l = 1:md.Nc; Lc = md.Ac(:,:,l)+md.Bc(:,:,l)*K; dS = dS + Lc*S*Lc.'; end
-ds = dS(:);
-end
-
-% ======================================================================= %
-%  Switched diffusion (time-varying)                                       %
-% ======================================================================= %
-function [SigT, tg, Sig, K] = term_sw_tv(M, md, Td, T, X0, n)
-sw = Td:Td:(T-1e-9); edges = [0 sw T];
-seq = 1 + mod(0:numel(edges)-2, numel(md));         % active mode per interval
-rt = 1e-8;
-oo = odeset('RelTol',rt,'AbsTol',rt*1e-2, ...
-            'Events',@(tt,pv) mvst_odecap(pv, 1e8));
-
-% backward: P continuous across switches, P(T)=M, time-varying I-GRE
-tb = []; Pb = zeros(n,n,0); Pcur = M;
-for i = numel(edges)-1:-1:1
-    am = md{seq(i)};
-    [ts, Pv] = ode45(@(t,pv) reshape(-mvst_ric_ct_tv(t,symm(pv,n),am),[],1), ...
-                     [edges(i+1) edges(i)], Pcur(:), oo);
-    [ts, ix] = sort(ts); Pv = Pv(ix,:);
-    for k = 1:numel(ts); Pb(:,:,end+1) = symm(Pv(k,:).',n); end %#ok<AGROW>
-    tb = [tb; ts];                                  %#ok<AGROW>
-    Pcur = symm(Pv(1,:).',n);
-end
-[tb, ix] = sort(tb); Pb = Pb(:,:,ix);
-[tb, iu] = unique(tb); Pb = Pb(:,:,iu);             % drop duplicate switch-boundary times
-Pmat = reshape(Pb, n*n, []).';                      % nt x n^2 for interpolation
-
-% forward: Sigma(0)=X0, mode-dependent closed loop using the gain from P(t)
-tg = linspace(0, T, 200);
-[~, Sv] = ode45(@(t,sv) sw_fwd_tv(t,sv,md,seq,Td,tb,Pmat,n), tg, X0(:), oo);
-if size(Sv,1) < numel(tg)
-    Sv = [Sv; repmat(Sv(end,:), numel(tg) - size(Sv,1), 1)];
-end
-Sig = zeros(n,n,numel(tg));
-for k = 1:numel(tg); Sk = reshape(Sv(k,:),n,n); Sig(:,:,k) = (Sk+Sk.')/2; end
-SigT = Sig(:,:,end);
-if nargout > 3
-    m = size(mvst_evalc(md{1}.B,0),2); K = zeros(m,n,numel(tg));
-    for k = 1:numel(tg)
-        mi = seq(min(floor(tg(k)/Td)+1, numel(seq)));
-        P = reshape(interp1(tb, Pmat, min(max(tg(k),tb(1)),tb(end)), 'pchip'), n, n);
-        [~, Kk] = mvst_ric_ct_tv(tg(k), (P+P.')/2, md{mi}); K(:,:,k) = Kk;
+    for k = 1:N
+        ab = c.edges(k:k+1);
+        modes = active{k};
+        F = ode45(@(t,y) flow_rhs(t,y,c,modes,sol{k}),ab,x,opts);
+        if F.x(end)~=ab(2); return; end
+        x = F.y(:,end);
+        if nargout>1
+            idx = find(tg>=ab(1) & (tg<ab(2) | k==N));
+            if ~isempty(idx)
+                Y = deval(F,tg(idx));
+                P = deval(sol{k},tg(idx));
+                for j = 1:numel(idx)
+                    for i = 1:count
+                        rows = (i-1)*n*n+(1:n*n);
+                        Sig(:,:,idx(j)) = Sig(:,:,idx(j))+symm(Y(rows,j),n);
+                        [~,Ki] = coefficients(modes{i},tg(idx(j)),symm(P(rows,j),n));
+                        gains{i}(:,:,idx(j)) = Ki;
+                    end
+                end
+            end
+        end
+        if k<N
+            right = c.J*symm(x,n)*c.J.';
+            x = right(:);
+        end
     end
+    if nargout>1
+        if c.markov; K = gains; else; K = gains{1}; end
+    end
+    SigT = symm(sum(reshape(x,n*n,count),2),n);
+catch err
+    % Only numerical failures of a trial are admissible reasons to backtrack.
+    if ~strcmp(err.identifier,'mvst:steer:trial'); rethrow(err); end
 end
 end
 
-function ds = sw_fwd_tv(t, sv, md, seq, Td, tb, Pmat, n)
-S = reshape(sv,n,n); S = (S+S.')/2;
-mi = seq(min(floor(t/Td)+1, numel(seq))); am = md{mi};
-P = reshape(interp1(tb, Pmat, min(max(t,tb(1)),tb(end)), 'pchip'), n, n);
-[~, K] = mvst_ric_ct_tv(t, (P+P.')/2, am);
-A = mvst_evalc(am.A,t);                             % time-varying flow drift
-Acl = A + mvst_evalc(am.B,t)*K; dS = Acl*S + S*Acl.';
-Ac = mvst_evalc(am.Ac,t); Bc = mvst_evalc(am.Bc,t);
-for l = 1:size(Ac,3); Lc = Ac(:,:,l)+Bc(:,:,l)*K; dS = dS + Lc*S*Lc.'; end
-ds = dS(:);
+function dy = flow_rhs(t,y,c,modes,backwardSolution)
+if any(~isfinite(y)) || norm(y,inf)>1e8
+    error('mvst:steer:trial','Integration limit reached.');
+end
+n = c.n;
+Y = reshape(y,n*n,[]);
+backward = isempty(backwardSolution);
+if backward
+    P = Y;
+    D = Y*c.Pi.';
+else
+    P = reshape(deval(backwardSolution,t),n*n,[]);
+    D = Y*c.Pi;
+end
+for i = 1:numel(modes)
+    X = symm(Y(:,i),n);
+    [md,K] = coefficients(modes{i},t,symm(P(:,i),n));
+    A = md.A+md.B*K;
+    if backward
+        H = A.'*X+X*A+md.Q+md.S*K+K.'*md.S.'+K.'*md.R*K;
+    else
+        H = A*X+X*A.';
+    end
+    for l = 1:size(md.Ac,3)
+        C = md.Ac(:,:,l)+md.Bc(:,:,l)*K;
+        if backward; C = C.'; end
+        H = H+C*X*C.';
+    end
+    for l = 1:numel(c.rates)
+        J = c.jumps(:,:,l);
+        if backward; J = J.'; end
+        H = H+c.rates(l)*(J*X*J.'-X);
+    end
+    D(:,i) = D(:,i)+reshape((H+H.')/2,[],1);
+end
+if backward; D = -D; end
+dy = D(:);
+end
+
+function [a,K] = coefficients(md,t,P)
+a.A = mvst_evalc(md.A,t);
+a.B = mvst_evalc(md.B,t);
+a.Q = mvst_evalc(md.Q,t);
+a.R = mvst_evalc(md.R,t);
+a.S = mvst_evalc(mvst_getf(md,'S',zeros(size(a.B))),t);
+a.Ac = mvst_evalc(mvst_getf(md,'Ac',zeros(size(a.A,1),size(a.A,1),0)),t);
+a.Bc = mvst_evalc(mvst_getf(md,'Bc',zeros(size(a.B,1),size(a.B,2),0)),t);
+[n,m] = size(a.B);
+if isempty(a.Ac); a.Ac = zeros(n,n,size(a.Bc,3)); end
+if isempty(a.Bc); a.Bc = zeros(n,m,size(a.Ac,3)); end
+if size(a.Ac,3)~=size(a.Bc,3)
+    error('mvst:steer:noise','Ac and Bc must have the same number of channels.');
+end
+Theta = a.R; G = a.B.'*P+a.S.';
+for l = 1:size(a.Ac,3)
+    B = a.Bc(:,:,l);
+    Theta = Theta+B.'*P*B;
+    G = G+B.'*P*a.Ac(:,:,l);
+end
+[U,flag] = chol((Theta+Theta.')/2);
+if flag~=0
+    error('mvst:steer:trial','The input block is not positive definite.');
+end
+K = -(U \ (U.' \ G));
 end
 
 % ======================================================================= %
-%  Sampled-data (constant)                                                 %
+%  Sampled-data, constant or time-varying drift                            %
 % ======================================================================= %
-function [SigT, tg, Sig, K] = term_sd(M, s, T, X0, n, m)
+function [SigT,tg,Sig,K,pivots] = term_sd(M,s,T,X0,n,m)
 d = n+m; ix = 1:n; iu = n+1:d;
-Ab0 = [s.A s.B; zeros(m,d)]; Abl = [s.Ac s.Bc; zeros(m,d)];
-Zf  = blkdiag((s.Q+s.Q.')/2, (s.R+s.R.')/2);
-tk = s.Tbar:s.Tbar:(T-1e-9); N = numel(tk); edges = [0 tk T];
-rt = 1e-8;
-oo = odeset('RelTol',rt,'AbsTol',rt*1e-2, ...
-            'Events',@(tt,pv) mvst_odecap(pv, 1e8));   % clean stop on escape
+J = mvst_getf(s,'J',eye(n));
+S = mvst_getf(s,'S',zeros(n,m));
+Q = [s.Q S; S.' s.R]; Q = (Q+Q.')/2;
+Ac = mvst_getf(s,'Ac',zeros(n,n,0));
+Bc = mvst_getf(s,'Bc',zeros(n,m,0));
+if isempty(Ac); Ac = zeros(n,n,size(Bc,3)); end
+if isempty(Bc); Bc = zeros(n,m,size(Ac,3)); end
+if size(Ac,3)~=size(Bc,3)
+    error('mvst:steer:noise','Ac and Bc must have the same number of channels.');
+end
+C = [Ac Bc; zeros(m,d,size(Ac,3))];
 
-% backward: gains K_k at each sample (P(T)=blkdiag(M,0))
-P = blkdiag((M+M.')/2, zeros(m)); Kc = cell(1,N);
-for i = N+1:-1:1
-    [~, Pv] = ode45(@(t,pv) sd_flowback(pv,Ab0,Abl,Zf,d), [edges(i+1) edges(i)], P(:), oo);
-    P = reshape(Pv(end,:),d,d); P = (P+P.')/2;
-    if i >= 2
-        Puu = P(iu,iu); Pux = P(iu,ix); Pxx = P(ix,ix); Pxu = P(ix,iu);
-        Kc{i-1} = -(Puu \ Pux);
-        sc = Pxx - Pxu*(Puu \ Pux); P = blkdiag((sc+sc.')/2, zeros(m));
-    end
-end
-
-% forward: Z(0)=blkdiag(X0,0); flow + sample-and-hold resets
-Z = blkdiag((X0+X0.')/2, zeros(m)); tg = []; Sig = zeros(n,n,0);
-for i = 1:N+1
-    ti = linspace(edges(i), edges(i+1), 30);
-    [ts, Zv] = ode45(@(t,zv) sd_flowfwd(zv,Ab0,Abl,d), ti, Z(:), oo);
-    for k = 1:numel(ts)
-        Zk = reshape(Zv(k,:),d,d); Zk = (Zk+Zk.')/2; Sig(:,:,end+1) = Zk(ix,ix); %#ok<AGROW>
-    end
-    tg = [tg; ts(:)];                                         %#ok<AGROW>
-    Z = reshape(Zv(end,:),d,d); Z = (Z+Z.')/2;
-    if i <= N
-        Jb = [eye(n) zeros(n,m); Kc{i} zeros(m,m)]; Z = Jb*Z*Jb.'; Z = (Z+Z.')/2;
-    end
-end
-SigT = Sig(:,:,end);
-if nargout > 3; K = Kc; end
-end
-
-function dp = sd_flowback(pv, Ab0, Abl, Zf, d)
-P = reshape(pv,d,d); P = (P+P.')/2;
-dP = Ab0.'*P + P*Ab0 + Abl.'*P*Abl + Zf;
-dp = reshape(-(dP+dP.')/2, [], 1);
-end
-
-function dz = sd_flowfwd(zv, Ab0, Abl, d)
-Z = reshape(zv,d,d); Z = (Z+Z.')/2;
-dZ = Ab0*Z + Z*Ab0.' + Abl*Z*Abl.';
-dz = reshape((dZ+dZ.')/2, [], 1);
-end
-
-% ======================================================================= %
-%  Sampled-data (time-varying)                                             %
-% ======================================================================= %
-function [SigT, tg, Sig, K] = term_sd_tv(M, s, T, X0, n, m)
-d = n+m; ix = 1:n; iu = n+1:d;
-Afun = s.A;                                 % time-varying flow drift handle
-Abl = [s.Ac s.Bc; zeros(m,d)];
-Zf  = blkdiag((s.Q+s.Q.')/2, (s.R+s.R.')/2);
-tk = s.Tbar:s.Tbar:(T-1e-9); N = numel(tk); edges = [0 tk T];
-rt = 1e-8;
-oo = odeset('RelTol',rt,'AbsTol',rt*1e-2, ...
-            'Events',@(tt,pv) mvst_odecap(pv, 1e8));   % clean stop on escape
-
-% backward: gains K_k at each sample (P(T)=blkdiag(M,0)), time-varying flow
-P = blkdiag((M+M.')/2, zeros(m)); Kc = cell(1,N);
-for i = N+1:-1:1
-    [~, Pv] = ode45(@(t,pv) sd_flowback_tv(t,pv,Afun,s.B,Abl,Zf,d), [edges(i+1) edges(i)], P(:), oo);
-    P = reshape(Pv(end,:),d,d); P = (P+P.')/2;
-    if i >= 2
-        Puu = P(iu,iu); Pux = P(iu,ix); Pxx = P(ix,ix); Pxu = P(ix,iu);
-        Kc{i-1} = -(Puu \ Pux);
-        sc = Pxx - Pxu*(Puu \ Pux); P = blkdiag((sc+sc.')/2, zeros(m));
-    end
-end
-
-% forward: Z(0)=blkdiag(X0,0); time-varying flow + sample-and-hold resets
-Z = blkdiag((X0+X0.')/2, zeros(m)); tg = []; Sig = zeros(n,n,0);
-for i = 1:N+1
-    ti = linspace(edges(i), edges(i+1), 30);
-    [ts, Zv] = ode45(@(t,zv) sd_flowfwd_tv(t,zv,Afun,s.B,Abl,d), ti, Z(:), oo);
-    for k = 1:numel(ts)
-        Zk = reshape(Zv(k,:),d,d); Zk = (Zk+Zk.')/2; Sig(:,:,end+1) = Zk(ix,ix); %#ok<AGROW>
-    end
-    tg = [tg; ts(:)];                                         %#ok<AGROW>
-    Z = reshape(Zv(end,:),d,d); Z = (Z+Z.')/2;
-    if i <= N
-        Jb = [eye(n) zeros(n,m); Kc{i} zeros(m,m)]; Z = Jb*Z*Jb.'; Z = (Z+Z.')/2;
-    end
-end
-SigT = Sig(:,:,end);
-if nargout > 3; K = Kc; end
-end
-
-function dp = sd_flowback_tv(t, pv, Afun, B, Abl, Zf, d)
-n = size(B,1); m = size(B,2);
-Ab0 = [Afun(t) B; zeros(m,n+m)];            % time-varying augmented flow
-P = reshape(pv,d,d); P = (P+P.')/2;
-dP = Ab0.'*P + P*Ab0 + Abl.'*P*Abl + Zf;
-dp = reshape(-(dP+dP.')/2, [], 1);
-end
-
-function dz = sd_flowfwd_tv(t, zv, Afun, B, Abl, d)
-n = size(B,1); m = size(B,2);
-Ab0 = [Afun(t) B; zeros(m,n+m)];            % time-varying augmented flow
-Z = reshape(zv,d,d); Z = (Z+Z.')/2;
-dZ = Ab0*Z + Z*Ab0.' + Abl*Z*Abl.';
-dz = reshape((dZ+dZ.')/2, [], 1);
-end
-
-% ======================================================================= %
-%  Poissonian-jump diffusion                                               %
-% ======================================================================= %
-function [SigT, tg, Sig, K] = term_poisson(M, sys, T, X0, n)
-A = sys.A; B = sys.B; Cc = sys.Cc; Dc = sys.Dc; Jc = sys.Jc;
-lam = sys.lam; Q = sys.Q; R = sys.R; m = size(B,2);
-nT = 160; tg = linspace(0, T, nT);
-[tk, ~, Kt, okb] = mvst_dre_ct_poisson(A, B, Cc, Dc, Jc, lam, Q, R, T, M, nT);
-if ~okb
-    % backward Riccati escaped (bad trial multiplier during the Newton line
-    % search): return a huge terminal moment so the step is rejected.
-    SigT = 1e8*eye(n); Sig = repmat(SigT,1,1,nT);
-    if nargout > 3; K = zeros(m,n,nT); end
-    return
-end
-Kfun = @(t) poisson_interp_gain(Kt, tk, t);
+% The terminal time is excluded even when T/Tbar rounds just above an integer.
+tk = s.Tbar:s.Tbar:T;
+tk = tk(tk < T-4*eps(T));
+N = numel(tk);
+edges = [0 tk T];
 oo = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
-            'Events',@(tt,yy) mvst_odecap(yy,1e8));
-[~, Y] = ode45(@(t,s) poisson_fwd(t,s,Kfun,A,B,Cc,Dc,Jc,lam,n), tg, X0(:), oo);
-if size(Y,1) < nT
-    Y = [Y; repmat(Y(end,:), nT - size(Y,1), 1)];
-end
-Sig = zeros(n,n,nT);
-for k = 1:nT
-    Sk = reshape(Y(k,:),n,n); Sig(:,:,k) = (Sk+Sk.')/2;
-end
-SigT = Sig(:,:,end);
-if nargout > 3
-    K = zeros(m,n,nT);
-    for k = 1:nT; K(:,:,k) = Kfun(tg(k)); end
-end
+    'Events',@(t,y) mvst_odecap(y,1e8));
+
+% An incomplete integration or a nonpositive input block invalidates this
+% trial. A nonfinite gap makes the Newton line search shorten the step.
+SigT = inf(n); tg = []; Sig = zeros(n,n,0); K = cell(1,N); pivots = zeros(1,N);
+P = blkdiag(M,zeros(m));
+for k = N:-1:1
+    [t,Y] = ode45(@(t,y) sd_flow(t,y,s,C,Q,true), ...
+        [edges(k+2) edges(k+1)],P(:),oo);
+    if t(end)~=edges(k+1) || any(~isfinite(Y(end,:))); return; end
+    P = symm(Y(end,:),d);
+    Puu = P(iu,iu);
+    [U,flag] = chol(Puu);
+    if flag~=0; return; end
+    G = P(iu,ix)*J;
+    K{k} = -(U \ (U.' \ G));
+    if any(~isfinite(K{k}(:))); return; end
+    if nargout>4
+        pivots(k) = min(eig(Puu));
+    end
+    H = J.'*P(ix,ix)*J + G.'*K{k};
+    P = blkdiag((H+H.')/2,zeros(m));
 end
 
-function K = poisson_interp_gain(Kt, tk, t)
-t = min(max(t, tk(1)), tk(end));
-K = zeros(size(Kt,1), size(Kt,2));
-for i = 1:size(Kt,1)
-    for j = 1:size(Kt,2)
-        K(i,j) = interp1(tk, squeeze(Kt(i,j,:)), t);
+% Before the first sample the held input is fixed at zero.
+Z = blkdiag((X0+X0.')/2,zeros(m));
+for i = 1:N+1
+    ti = linspace(edges(i),edges(i+1),30);
+    [ts,Y] = ode45(@(t,y) sd_flow(t,y,s,C,Q,false),ti,Z(:),oo);
+    if ts(end)~=edges(i+1) || any(~isfinite(Y(:))); return; end
+    Z = symm(Y(end,:),d);
+    if nargout>1
+        tg = [tg;ts]; %#ok<AGROW>
+        for j = 1:numel(ts)
+            X = symm(Y(j,:),d);
+            Sig(:,:,end+1) = X(ix,ix); %#ok<AGROW>
+        end
+    end
+    if i<=N
+        F = [J;K{i}];
+        Z = F*Z(ix,ix)*F.';
     end
 end
+SigT = Z(ix,ix);
 end
 
-function ds = poisson_fwd(t, s, Kfun, A, B, Cc, Dc, Jc, lam, n)
-S = reshape(s,n,n); S = (S+S.')/2;
-K = Kfun(t); Acl = A + B*K;
-dS = Acl*S + S*Acl.';
-for l = 1:numel(Cc); Ccl = Cc{l} + Dc{l}*K; dS = dS + Ccl*S*Ccl.'; end
-for r = 1:numel(Jc); dS = dS + lam(r)*(Jc{r}*S*Jc{r}.' - S); end
-dS = (dS+dS.')/2; ds = dS(:);
+function dy = sd_flow(t,y,s,C,Q,backward)
+d = size(Q,1);
+A = [mvst_evalc(s.A,t) s.B; zeros(size(s.B,2),d)];
+Y = symm(y,d);
+if backward
+    D = A.'*Y+Y*A+Q;
+    for l = 1:size(C,3); D = D+C(:,:,l).'*Y*C(:,:,l); end
+    D = -D;
+else
+    D = A*Y+Y*A.';
+    for l = 1:size(C,3); D = D+C(:,:,l)*Y*C(:,:,l).'; end
+end
+dy = reshape((D+D.')/2,[],1);
 end

@@ -1,5 +1,5 @@
 function gam = mvst_l2gain_ct_mjls(Ac, Bw, Cc, Dw, Pig, Thoriz, Chan, Dwc, rtol)
-%MVST_L2GAIN_CT_MJLS  Exact coupled mean-square L2-gain of an MJLS.
+%MVST_L2GAIN_CT_MJLS  Finite-horizon estimate of the coupled mean-square gain.
 %   GAM = MVST_L2GAIN_CT_MJLS(AC,BW,CC,DW,PIG,THORIZ) returns the
 %   mean-square L2-gain of the Markov jump linear system with mode
 %   drifts AC{i}, common disturbance input BW, mode outputs CC{i},
@@ -10,9 +10,8 @@ function gam = mvst_l2gain_ct_mjls(Ac, Bw, Cc, Dw, Pig, Thoriz, Chan, Dwc, rtol)
 %               + (Si Bw + Ci'Dw)(gamma^2 I - Dw'Dw)^{-1}(Bw'Si + Dw'Ci)
 %   admit a bounded solution; feasibility of a trial gamma is decided by
 %   integrating the coupled equations backward from S_i(T)=0 over the
-%   horizon THORIZ (default 60) and testing for finite escape.  This is
-%   the exact coupled gain: it may be larger or smaller than the
-%   worst-mode gain max_i gamma_i.
+%   horizon THORIZ (default 60) and testing for finite escape.
+%   This calculation alone does not verify an infinite-horizon gain.
 %
 %   GAM = MVST_L2GAIN_CT_MJLS(...,CHAN,DWC) adds the per-mode Brownian
 %   diffusion channels of the multiplicative-noise MJLS

@@ -10,10 +10,11 @@ function res = mvst_simulate_mjls(sys, K, tspan, reltol)
 %   with Acl_i = A_i + B_i K{i}, Lc_il = Ac_il + Bc_il K{i}.  The additive
 %   process noise of mode i contributes only while the chain occupies that
 %   mode, so it enters weighted by the mode-occupation probability p_i(t),
-%   which satisfies dp/dt = Pi' p with p(0) = pi0.  At steady state p -> the
-%   stationary distribution, so the running-average cost rate converges to
-%   the analytic optimum rho* = sum_i pi_stat(i) trace(P_i W_i) returned by
-%   MVST_SOLVE_AVERAGE.  Initial condition X_i(0) = pi0(i) * MD_i.X0.  The
+%   which satisfies dp/dt = Pi' p with p(0) = pi0.  The limiting mode
+%   probabilities depend on pi0 in general. With the optimal stabilizing
+%   gains, the average expected cost tends to the rate computed with these
+%   probabilities by MVST_SOLVE_AVERAGE.
+%   Initial condition X_i(0) = pi0(i) * MD_i.X0.  The
 %   total state covariance is E[x x'] = sum_i X_i.  RES has fields .t, .X
 %   (1xM cell of n x n x nt), .Xtot (n x n x nt), .p (nt x M), .inst,
 %   .runavg, .cost.

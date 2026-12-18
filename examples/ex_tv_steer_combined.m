@@ -8,7 +8,7 @@
 %  as in the per-class EX_TV_STEER_* scripts.  Figure only: no data macros.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_data();
+mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_steer_data();
 
 dA = [0 0; 1.5 0]; Xf = [1.0 0;0 1.6];
 
@@ -22,11 +22,13 @@ for i = 1:Mn
         'Q', b.Q, 'R', b.R, 'Ac', b.Ac, 'Bc', b.Bc, 'W', b.W, 'X0', b.X0);
 end
 sysA = mvst_system(md, 'Pi', base.Pi, 'pi0', base.pi0);
-ra = mvst_steer(sysA, Xf, 2.0, struct('class','mjls','X0',Xa0));
+% Start near the previously computed multiplier to avoid singular trial solutions.
+ra = mvst_steer(sysA, Xf, 2.0, struct('class','mjls','X0',Xa0,'M0',[-1.4 0.2;0.2 -0.6]));
+assert(norm(ra.Sigma(:,:,end)-Xf,'fro') < 1e-6,'Check the mjls terminal covariance.');
 
 % ---- (b) sampled-data (time-varying flow) ------------------------------
 s = D.sd; Xb0 = [3 0;0 0.5]; s.A = @(t) s.A + dA*exp(-t);
-rb = mvst_steer(s, Xf, 3.0, struct('class','sd','X0',Xb0));
+rb = ex_steer_sd_solve(s, Xb0, Xf, 3.0);
 
 % ---- (c) switched (time-varying modes) ---------------------------------
 modes = D.sw.modes; Td = D.sw.Tdwell; nc = modes{1}.n; mc = modes{1}.m; Mc = numel(modes);
@@ -38,7 +40,9 @@ for i = 1:Mc
         'Q', b.Q, 'R', b.R, 'Ac', b.Ac, 'Bc', b.Bc, 'W', b.W, 'X0', b.X0);
 end
 sysC = struct('Tdwell', Td); sysC.modes = mdc;
-rc = mvst_steer(sysC, Xf, 4.0, struct('class','switched','X0',Xc0));
+% Start near the previously computed multiplier to avoid singular trial solutions.
+rc = mvst_steer(sysC, Xf, 4.0, struct('class','switched','X0',Xc0,'M0',[-2.7 -0.23;-0.23 -0.97]));
+assert(norm(rc.Sigma(:,:,end)-Xf,'fro') < 1e-6,'Check the switched terminal covariance.');
 
 % ---- combined figure: 2+1 layout, no legend -----------------------------
 % tiledlayout(2,4): (a) spans tiles 1-2, (b) tiles 3-4, (c) tiles 6-7

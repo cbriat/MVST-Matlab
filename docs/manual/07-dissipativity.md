@@ -133,10 +133,9 @@ above with `gamma` either fixed (`mode = 'feas'`) or minimized
 (`mode = 'gamma'`); the `'passivity'` supply builds the port-power `M`, with the
 strict indices `nu` and `rho` available as fields.
 
-## Exact L2-gain: `S.l2gain`
+## L2-gain: `S.l2gain`
 
-`S.l2gain` computes the (mean-square) `L2`-gain by routing to the exact
-per-class backend, integrating the bounded-real Riccati rather than relaxing it.
+`S.l2gain` selects the gain calculation according to the system class.
 Supply the disturbance input `Bw` and output `C` through the factory:
 
 ```matlab
@@ -149,8 +148,12 @@ L2 gain = 1.000001  method=ct
 
 `res.gamma` is the gain and `res.method` the resolved class. The class is
 inferred from the data (Poisson jump data, sampling period, generator, or
-dwell-time), or forced with `OPTS.class`. The backends are
-`mvst_l2gain_ct`, `_ct_mjls`, `_ct_dwell`, `_ct_poisson`, and `_sd_hybrid`.
+dwell-time), or forced with `OPTS.class`. For the Poisson case,
+`Ac` and `Dwc` use the same Brownian channel order. Missing trailing
+matrices are zero. In particular, `Dwc` may be specified alone.
+The shooting method tests a finite interval of length `res.info.Thoriz`
+(default 60). A finite-horizon estimate need not be an upper bound on
+the infinite-horizon gain.
 
 ## Passivity by frequency sweep: `mvst_passivity_ct`
 
@@ -196,15 +199,18 @@ A = [-3 0;0 -3]; Bw=[0;1]; C=[0.5 1]; Dw=0.5;
 r = mvst_diss_sos(struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw), ...
                   struct('type','l2gain'), struct('type','arbitrary'), 'gamma');
 gR = mvst_l2gain_ct_mjls({A},Bw,{C},Dw,0);
-fprintf('SOS-dual gamma=%.6f  exact Riccati gamma=%.6f  |diff|=%.2e\n', ...
+fprintf('SOS-dual gamma=%.6f  Riccati gamma=%.6f  |diff|=%.2e\n', ...
         r.gamma, gR, abs(r.gamma-gR));
 ```
 ```
-SOS-dual gamma=0.833334  exact Riccati gamma=0.833986  |diff|=6.52e-04
+SOS-dual gamma=0.833334  Riccati gamma=0.833986  |diff|=6.52e-04
 ```
 
-The SOS dual (0.833334) matches the exact Riccati gain (0.833986) to about
-6e-4, the residual being the SOS relaxation gap at this certificate degree.
+The transfer function is $1/2+1/(s+3)$, so the exact gain is $5/6$.
+The SOS value is 0.833334. The one-mode Riccati calculation gives
+0.833986. It uses a finite integration horizon and a numerical bisection.
+The difference between the computed values does not measure the
+conservatism of the SOS condition.
 
 ### Passivity supply
 
@@ -224,14 +230,16 @@ state-multiplicative (`Ac`, `Dwc`), Poisson (`Jf`, `lamf`, `Bdf`), and jump
 This routine requires SOSTOOLS and an SDP backend; `S.l2gain` and
 `mvst_passivity_ct` need only base MATLAB.
 
-## Worked case study: compute an L2 gain exactly, then certify it by SOS
+## Worked case study: compare three L2-gain calculations
 
-This end-to-end example takes a single non-normal CT system, computes its
-`L2`-gain three independent ways, and confirms they agree: the exact
-bounded-real Riccati engine (`S.l2gain`), the SOS dissipativity dual
-(`mvst_diss_sos`), and a direct frequency sweep of the transfer function
-`|C(jw I - A)^{-1}Bw + Dw|`. Agreement across all three is the practical check
-that the certificate is real.
+For a deterministic continuous-time system with a Hurwitz drift matrix,
+`S.l2gain` uses bisection and a Hamiltonian eigenvalue test. The frequency
+and the input and output matrices are scaled before the test. The solver
+returns an accepted upper endpoint. It raises an error if none of the
+60 trials for an initial upper endpoint succeeds. Bisection stops at an
+absolute width of $10^{-4}$ or when no further subdivision is possible.
+The example compares this calculation with a sum-of-squares program
+and a frequency sweep.
 
 ```matlab
 A = [-2 1; 0 -3]; Bw = [1;1]; C = [1 0]; Dw = 0;
@@ -241,23 +249,21 @@ sos = mvst_diss_sos(struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw), ...
                     struct('type','l2gain'), struct('type','arbitrary'), 'gamma');
 w = logspace(-2,2,20000); G = zeros(size(w));
 for k = 1:numel(w); G(k) = abs(C*((1i*w(k)*eye(2)-A)\Bw) + Dw); end
-fprintf('exact Riccati gamma = %.6f  (method=%s)\n', ex.gamma, ex.method);
+fprintf('Hamiltonian gamma = %.6f  (method=%s)\n', ex.gamma, ex.method);
 fprintf('SOS-dual     gamma = %.6f  (|diff|=%.2e)\n', sos.gamma, abs(ex.gamma-sos.gamma));
 fprintf('freq-sweep  Hinf   = %.6f\n', max(G));
 ```
 ```
-exact Riccati gamma = 0.666687  (method=ct)
+Hamiltonian gamma = 0.666687  (method=ct)
 SOS-dual     gamma = 0.666667  (|diff|=2.05e-05)
 freq-sweep  Hinf   = 0.666657
 ```
 
-Interpretation of the run: the exact bounded-real Riccati gain is 0.666687, the SOS dual
-returns 0.666667 (within 2e-5, the relaxation gap), and the brute-force peak of
-the frequency response is 0.666657. Three methods that never touch each other's
-code agree to five digits, so the reported `L2`-gain is trustworthy. In a design
-loop one would use `S.l2gain` for the fast exact value and `mvst_diss_sos` when
-a dwell-time-constrained or multiplicative-noise system takes the exact backend
-out of reach.
+The transfer function is $(s+4)/((s+2)(s+3))$. Its impulse response
+is nonnegative, so its gain is the value $2/3$ at zero frequency.
+The Hamiltonian calculation gives 0.666687 and the SOS program gives
+0.666667. The frequency grid starts at 0.01 and omits zero. This
+explains the slightly smaller value of 0.666657.
 
 For linear positive systems, dissipativity with a general linear supply is
 handled by the copositive-LP routine `mvst_pos_supply` (see
@@ -332,7 +338,7 @@ the passivity supply with indices `(nu,rho)` is `Q = -rho I`, `S = I`,
 ### `mvst_hinfnorm`: H-infinity norm with a uniform result
 
 `res = mvst_hinfnorm(sys, opts)` returns the H-infinity norm (mean-square
-L2-gain) through the class-routed exact backends of `mvst_l2gain`, in one
+L2-gain) through the class-specific routines of `mvst_l2gain`, in one
 uniform struct: `res.gamma`, `res.certificate` (a storage struct `.S`, `.gamma`,
 `.residual` where available, `[]` otherwise), `res.class`, `res.method` (the
 backend that produced the number), and `res.diagnostics` (including `.exact`,
@@ -357,6 +363,11 @@ method used (`res.method`). The default for continuous-time LTI systems is the
 exact imaginary-axis test of the positive-real Hamiltonian; noise, mean-square,
 and dwell-time classes route to the SOS programs. The object method is
 `S.passivity()`.
+
+In discrete time, the Hamiltonian and SOS methods both convert the
+storage to the original coordinates. When `res.certificate` is nonempty,
+the matrix `res.certificate.S` has been checked numerically in the
+discrete-time dissipation inequality at `res.certificate.nu`.
 
 ```matlab
 r = mvst_passivity(struct('A0',[0 1;-1 -1],'Bw',[0;1],'C',[1 0],'Dw',0.5));

@@ -35,6 +35,9 @@ function res = mvst_stability(sys, opts)
 %                 dwell-time T in each mode (the monodromy over one such cycle),
 %                 NOT a certificate for arbitrary / worst-case switching.
 %
+%   Scheduled resets use the sum of all J_l X J_l' terms. Poisson
+%   jumps contribute to the generator between scheduled resets.
+%
 %   CONVENTION.  All margins are SECOND-MOMENT (mean-square) rates: the analysis
 %   is performed on the LIFTED second-moment operator, so the reported rate is
 %   TWICE the corresponding deterministic (first-moment) exponent.  A negative
@@ -222,16 +225,16 @@ function Md = monodromy(kind, T, modes, Td)
         Md = eye(lift_dim(modes{1}));
         for i = 1:numel(modes)
             Md = expm(Td * flowgen(modes{i})) * Md;
-            if ~isempty(Jsw); Md = mvst_liftsym(zeros(dimof(modes{i})), {Jsw}) * Md; end
+            if ~isempty(Jsw); Md = jump_lift(Jsw) * Md; end
         end
     else                                            % sampled / impulsive
         m1 = modes{1};
-        J  = mode_reset(m1);
+        J  = coupling_reset(T,m1);
         if isempty(J)
             error('mvst:stability:dwell', ...
                 'A %s system requires a reset map .J.', kind);
         end
-        Jl = mvst_liftsym(zeros(dimof(m1)), {J});
+        Jl = jump_lift(J);
         Md = Jl * expm(Td * flowgen(m1));
     end
 end
@@ -239,6 +242,14 @@ end
 % ======================================================================== %
 %  Lifted-operator builders                                                 %
 % ======================================================================== %
+function L = jump_lift(J)
+    maps = cell(1,size(J,3));
+    for k = 1:numel(maps)
+        maps{k} = J(:,:,k);
+    end
+    L = mvst_liftsym(zeros(size(J,1)),maps);
+end
+
 function G = flowgen(md)
 %FLOWGEN  Continuous lifted generator He(A X) + sum C X C' + Poisson term.
 %   Covers the continuous-flow classes uniformly: 'ct' (no jumps), 'poisson'
@@ -336,23 +347,16 @@ function kind = resolve_kind(T, modes, opts)
         else;         kind = 'switched';
         end
     else
-        % A single-mode system may still carry a COMMON reset at the SYSTEM
-        % level (T.J, e.g. a one-mode switched-tagged system).  MODE_RESET only
-        % reads the mode-level .J, so such a reset would be silently dropped and
-        % the system analyzed as 'ct'.  Refuse honestly: the reset defines an
-        % impulsive/dwell behaviour that needs a dwell-time or an explicit class.
-        hasSysReset = isfield(T, 'J') && ~isempty(T.J);
-        if     hasJf && hasAc; kind = 'levy';
-        elseif hasJf;          kind = 'poisson';
-        elseif hasTbar;        kind = 'sampled';
+        if     hasTbar;        kind = 'sampled';
         elseif hasJ;           kind = 'impulsive';
-        elseif hasSysReset
-            error('mvst:stability:resetDropped', ...
-                ['This single-mode system carries a common reset .J but no ', ...
-                 'dwell-time / period, so the reset would be silently dropped ', ...
-                 'and the flow analyzed as continuous-time.  Supply the ', ...
-                 'dwell-time via OPTS.T (the system is then analyzed as ', ...
-                 '''impulsive''), or set OPTS.class explicitly.']);
+        elseif ~isempty(getf(T,'J',[]))
+            if isempty(getf(opts,'T',default_period([],modes)))
+                error('mvst:stability:resetDropped', ...
+                    'A common reset requires a dwell-time. Supply OPTS.T.');
+            end
+            kind = 'impulsive';
+        elseif hasJf && hasAc; kind = 'levy';
+        elseif hasJf;          kind = 'poisson';
         else;                  kind = 'ct';
         end
     end
@@ -404,8 +408,8 @@ function [Jf, lamf] = mode_pjumps(md)
 end
 
 function J = mode_reset(md)
-%MODE_RESET  Scheduled state reset of a mode (first slice), or [].
-    if isfield(md, 'J') && ~isempty(md.J); J = md.J(:, :, 1); else; J = []; end
+%MODE_RESET  Scheduled reset channels of a mode, or [].
+    if isfield(md, 'J') && ~isempty(md.J); J = md.J; else; J = []; end
 end
 
 function Pi = coupling_pi(T)
@@ -416,7 +420,7 @@ end
 
 function J = coupling_reset(T, m1)
 %COUPLING_RESET  Common switch reset for a switched system (system or mode), or [].
-    if isfield(T, 'J') && ~isempty(T.J); J = T.J(:, :, 1);
+    if isfield(T, 'J') && ~isempty(T.J); J = T.J;
     else; J = mode_reset(m1);
     end
 end

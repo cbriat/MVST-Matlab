@@ -7,20 +7,24 @@
 %  as in the per-class EX_STEER_* scripts.  Figure only: writes no data macros.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_data();
+mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_steer_data();
 
 % ---- (a) Markov-jump --------------------------------------------------
 Xf = [1.0 0;0 1.6];
 Xa0 = D.mjls.modes{1}.X0;
-ra = mvst_steer(D.mjls, Xf, 2.0, struct('class','mjls','X0',Xa0));
+% Start near the previously computed multiplier to avoid singular trial solutions.
+ra = mvst_steer(D.mjls, Xf, 2.0, struct('class','mjls','X0',Xa0,'M0',[-1.8 0.5;0.5 -0.6]));
+assert(norm(ra.Sigma(:,:,end)-Xf,'fro') < 1e-6,'Check the mjls terminal covariance.');
 
 % ---- (b) sampled-data -------------------------------------------------
 Xb0 = [3 0;0 0.5];
-rb = mvst_steer(D.sd, Xf, 3.0, struct('class','sd','X0',Xb0,'M0',-eye(2)));
+rb = ex_steer_sd_solve(D.sd, Xb0, Xf, 3.0);
 
 % ---- (c) switched -----------------------------------------------------
 Xc0 = [3 0;0 0.5];
-rc = mvst_steer(D.sw, Xf, 4.0, struct('class','switched','X0',Xc0));
+% Start near the previously computed multiplier to avoid singular trial solutions.
+rc = mvst_steer(D.sw, Xf, 4.0, struct('class','switched','X0',Xc0,'M0',diag([-2.8 -1])));
+assert(norm(rc.Sigma(:,:,end)-Xf,'fro') < 1e-6,'Check the switched terminal covariance.');
 
 % ---- (d) Poissonian-jump ----------------------------------------------
 A = [0 1; 2 -0.5]; B = [0;1]; C1 = 0.2*eye(2); D1 = [0;0];
@@ -28,6 +32,7 @@ J1 = 1.25*eye(2);  lam = 0.5; Q = eye(2); R = 1;
 Xd0 = [2 0.3;0.3 1]; Xdf = [0.8 0;0 0.8];
 sysd = struct('A',A,'B',B,'Cc',{{C1}},'Dc',{{D1}},'Jc',{{J1}},'lam',lam,'Q',Q,'R',R);
 rd = mvst_steer(sysd, Xdf, 2.0, struct('class','poisson','X0',Xd0,'M0',eye(2)));
+assert(norm(rd.Sigma(:,:,end)-Xdf,'fro') < 1e-6,'Check the Poisson terminal covariance.');
 
 % ---- combined 2x2 figure, no legend -----------------------------------
 % The color key (X_1^0 thick gem blue = gc.order(1,:), X_1^f thick gem red =

@@ -30,10 +30,8 @@ YALMIP in any work that uses the MVST routines relying on it.
 SDPT3: the snapshot ships without compiled MEX files; run `install_sdpt3` once (from
 `thirdparty/sdpt3/`) before using it as a backend.
 
-SeDuMi: the compiled MEX files are platform-specific and are not tracked in git
-(`thirdparty/sedumi/.gitignore` ignores `*.mex*`). SeDuMi runs from MATLAB source
-without them but slowly; run `install_sedumi` once (from `thirdparty/sedumi/`) to
-locate or rebuild them for your platform.
+SeDuMi requires platform-specific MEX files. Git excludes the binaries.
+Run `install_sedumi` from `thirdparty/sedumi/` to locate or compile them.
 
 Replacement: any subfolder of `thirdparty/` can be deleted or replaced by a newer upstream version
 (or by your own installation already on the MATLAB path). `mvst_setup` adds only the subfolders that

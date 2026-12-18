@@ -2,8 +2,8 @@
 
 [Manual index](index.md) | Prev: [Dissipativity](07-dissipativity.md) | Next: [Dissipative synthesis](09-dissipative-synthesis.md)
 
-This chapter covers the state-feedback zero-sum `H_infinity` game: the exact
-critical level of `mvst_game_gamma` (method `S.gamegamma`) and the SOS
+This chapter covers the state-feedback zero-sum `H_infinity` game and the numerical
+level returned by `mvst_game_gamma` (method `S.gamegamma`) and the SOS
 relaxation of `mvst_game_sos`. It corresponds to the book chapter **Differential
 Games** of the companion monograph. The section below states the game in full so
 the chapter is self-contained.
@@ -74,24 +74,19 @@ K_u = -R_u^{-1} B_u^{*} P \quad (\text{optimal control}),
 K_w = \tfrac{1}{\gamma^2} B_w^{*} P \quad (\text{worst-case disturbance}).
 $$
 
-**The bounded-real interpretation of `H_infinity`.** As `gamma` decreases toward a
-critical level `gamma*`, the `+ (1/gamma^2)` term grows and the stabilizing
-solution of the game GRE ceases to exist. That critical level is exactly the
-closed-loop bounded-real (`H_infinity`) level: the smallest disturbance
-attenuation the controller can guarantee. For `gamma > gamma*` the game GRE has
-a stabilizing `P >= 0` (the controller wins); for `gamma < gamma*` it does not.
-The toolbox finds `gamma*` by **bisecting** on `gamma`, at each trial testing
-whether the game GRE (or its SOS certificate) is solvable. **Standing
-assumptions:** `(A,B_u)` stabilizable, `Q >= 0`, `R_u > 0`.
+For the deterministic continuous-time game, assume that $(A,B_u)$ is
+stabilizable, $(Q^{1/2},A)$ is detectable, $Q\geq0$ and $R_u>0$.
+The infimum of the achievable attenuation levels is denoted by
+$\gamma^\star$. For $\gamma>\gamma^\star$, the stabilizing solution
+of the game Riccati equation yields a state-feedback gain. The solver
+tests successive values of $\gamma$ by bisection.
 
 ## The bounded-real interpretation, in the toolbox
 
-The critical level `gamma*` is what `S.gamegamma` returns. A feasibility solve
-at a fixed `gamma` (`mode = 'feas'`) certifies the bounded-real property at that
-level: feasible above `gamma*`, infeasible below it. The worked example below
-shows exactly this crossover.
+A feasible sum-of-squares certificate gives a sufficient level.
+A failed numerical test alone does not establish infeasibility.
 
-## Exact level: `S.gamegamma`
+## Critical level: `S.gamegamma`
 
 `S.gamegamma` computes `gamma*` by gamma-bisection over the game Riccati of the
 resolved class. Supply the state weight `Q`, control weight `R`, control input
@@ -103,13 +98,24 @@ r = S.gamegamma();
 fprintf('gamma* = %.6f  method=%s\n', r.gammastar, r.method);
 ```
 ```
-gamma* = 1.293481  method=ct
+gamma* = 1.293272  method=ct
 ```
 
-`res.gammastar` is the critical level, `res.P` the settled dual(s), and
-`res.method` the resolved class. The backends are `mvst_game_gamma_ct`,
-`_ct_mjls`, `_ct_dwell`, and `_ct_poisson`; the sampled-data game shares the
-`ct` backend (use `OPTS.class = 'ct'`).
+For constant continuous-time data, `res.P` solves the algebraic
+game Riccati equation at `res.gammastar` to numerical tolerance.
+The fields `equationError` and `thetaMin` of `res.info` give the
+relative equation error and the smallest eigenvalue of the disturbance
+block. The fields `controlAbscissa` and `saddleAbscissa` must both be
+negative. The upper endpoint is a numerically accepted level. A
+rejected trial at `res.info.lo` need not be infeasible.
+
+For a function handle `A`, the calculation concerns the finite horizon
+`Tlong`. The coupled Markov jump and Poisson shooting methods also use
+finite horizons. With a sampling period `Tbar` or `Tp`, the control
+is held between samples. The sampled-data method requires a constant
+plant, an identity state reset, zero cross weight, no state or control
+diffusion and at most one disturbance diffusion channel. It returns
+the pre-sample value matrix `res.P` and the gain `res.info.Ku`.
 
 ## SOS relaxation: `mvst_game_sos`
 
@@ -124,35 +130,32 @@ sufficient convex relaxation from the classical bounded-real change of
 variables. For the separated continuous-time LTI game (zero cross term) the
 relaxation is **exact** and reproduces the true `gamma*`; for the
 timer-dependent / dwell-time certificates it returns a certified **upper bound**
-that tightens as the certificate degree grows. The exact per-class solvers above
-always return the exact `gamma*`.
+for the chosen certificate degree.
 
 The example below solves the same system by the arbitrary-dwell-time SOS program and
-compares to the exact level:
+compares the result with the algebraic calculation.
 
 ```matlab
 Ag=[0 1;-1 -0.5]; Bu=[0;1]; Bw=[1;0]; Q=eye(2); Ru=1;
 rg = mvst_game_sos(struct('A0',Ag,'Bu',Bu,'Bw',Bw), ...
                    struct('Q',Q,'Ru',Ru), struct('type','arbitrary'), 'gamma');
 ex = mvst_game_gamma(struct('A',Ag,'Bu',Bu,'Bw',Bw,'Q',Q,'Ru',Ru));
-fprintf('SOS gamma=%.6f  exact gamma*=%.6f\n', rg.gamma, ex.gammastar);
+fprintf('SOS gamma=%.6f  Riccati gamma*=%.6f\n', rg.gamma, ex.gammastar);
 ```
 ```
-SOS gamma=1.293300  exact gamma*=1.293481
+SOS gamma=1.293300  Riccati gamma*=1.293272
 ```
 
-The SOS value (1.293300) matches the exact level (1.293481) to about 2e-4, as
-expected for this separated game. The `dwell` struct extends to `'discrete'`,
+The SOS value (1.293300) and the Riccati value (1.293272) differ by about 0.000028. The `dwell` struct extends to `'discrete'`,
 `'periodic'`, `'minimum'`, and `'range'`, and the system may carry
 state-multiplicative and Poisson jump data. This routine requires SOSTOOLS and
-an SDP backend; `S.gamegamma` needs only base MATLAB.
+an SDP backend. For the example above, `S.gamegamma` needs only base MATLAB.
 
 ## Worked case study: the critical level and the bounded-real crossover
 
-This end-to-end example takes an undamped-plus-feedback oscillator, computes the
-critical level exactly, extracts both saddle gains from the settled game GRE
-solution, and then demonstrates the bounded-real interpretation directly: a feasibility
-solve **below** `gamma*` fails and one **above** `gamma*` succeeds.
+For the following oscillator we compute both feedback gains at the
+accepted level. We then test the SOS conditions at 90 and 110 percent
+of this level.
 
 ```matlab
 A = [0 1; -2 -1]; Bu = [0;1]; Bw = [1;0]; Q = eye(2); Ru = 1;
@@ -163,7 +166,7 @@ sos = mvst_game_sos(struct('A0',A,'Bu',Bu,'Bw',Bw), ...
 P  = ex.P;
 Ku = -Ru\(Bu'*P);           % optimal control gain
 Kw = (1/ex.gammastar^2)*(Bw'*P);  % worst-case disturbance gain
-fprintf('exact gamma* = %.6f   SOS gamma = %.6f   |diff| = %.2e\n', ...
+fprintf('Riccati gamma* = %.6f   SOS gamma = %.6f   |diff| = %.2e\n', ...
         ex.gammastar, sos.gamma, abs(ex.gammastar-sos.gamma));
 fprintf('Ku = %s\nKw = %s\n', mat2str(Ku,5), mat2str(Kw,5));
 for g = [0.9 1.1]*ex.gammastar
@@ -173,22 +176,16 @@ for g = [0.9 1.1]*ex.gammastar
 end
 ```
 ```
-exact gamma* = 1.331323   SOS gamma = 1.336055   |diff| = 4.73e-03
-Ku = [-2.7763 -2.4252]
-Kw = [3.2336 1.5664]
-  gamma=1.1982 (=0.90*gamma*)  feas=0
-  gamma=1.4645 (=1.10*gamma*)  feas=1
+Riccati gamma* = 1.336044   SOS gamma = 1.336055   |diff| = 1.05e-05
+Ku = [-10.545 -8.2404]
+Kw = [9.2393 5.9075]
+  gamma=1.2024 (=0.90*gamma*)  feas=0
+  gamma=1.4696 (=1.10*gamma*)  feas=1
 ```
 
-Interpretation of the run: the exact critical level is `gamma* = 1.331323`, and the SOS
-relaxation gives 1.336055, a certified upper bound within 5e-3. The two central
-gains follow from the settled game GRE solution `P`: `Ku` is the minimizing
-controller, `Kw` the direction the disturbance would push. The last two lines
-are the bounded-real interpretation made concrete: at `gamma = 0.90 gamma*` (below the
-critical level) the game is infeasible (`feas=0`, no controller can attenuate
-that hard), while at `gamma = 1.10 gamma*` (above it) the game is feasible
-(`feas=1`). This is exactly what the bisection in `S.gamegamma` certifies: it
-squeezes `gamma` down to the boundary between these two regimes.
+The Riccati and SOS calculations give 1.336044 and 1.336055,
+respectively. The two gains are evaluated at the Riccati value.
+The SOS program gives a certificate at 1.4696 and none at 1.2024.
 
 ## Further game engines
 
@@ -207,10 +204,10 @@ the forcing.
 sys = struct('A',[-1 0.5;0 -2],'Bu',[1;0.5],'Bw',[0.3;0.6],'Q',eye(2),'Ru',1);
 g = mvst_game_gamma(sys); sys.gamma = 1.3*g.gammastar; sys.W = eye(2);
 r = mvst_game_average(sys);
-fprintf('gammastar=%.4f rho=%.4f residual=%.1e\n',g.gammastar,r.rho,r.residual);
+fprintf('gammastar=%.4f rho=%.4f error=%.1e\n',g.gammastar,r.rho,r.residual);
 ```
 ```
-gammastar=0.3840 rho=0.7495 residual=3.7e-10
+gammastar=0.3839 rho=0.7496 error=3.7e-10
 ```
 
 `res.Pinf` is the homogeneous game dual and `res.Ku`, `res.Kw` the saddle gains.
@@ -225,7 +222,7 @@ grows, the solution tends to the pure H2 solution and `Kw` to zero.
 
 ```matlab
 sys = struct('A',[-1 0.5;0 -2],'Bu',[1;0.5],'Bw',[0.3;0.6],'Q',eye(2),'Ru',1,'Su',zeros(2,1));
-sys.gamma = 2*0.3840;                       % twice the critical level
+sys.gamma = 2*0.3840;                       % about twice the critical level
 r = mvst_game_mixed(sys);
 fprintf('iters=%d residual=%.1e h2cost=%.4f\n',r.iters,r.residual,r.h2cost);
 ```
@@ -262,8 +259,8 @@ iteration the periodic HJI Riccati equation of the zero-sum game on a
 sampled-data plant whose control is held between samples of period `Tp`
 (`Dwc` is the optional disturbance-multiplicative noise matrix, `[]` for none).
 `[gstar,lo] = mvst_game_gamma_sd_held(A,Bu,Bw,Q,Ru,Tp,Dwc)` bisects the
-critical level, returning the feasible upper end and the infeasible lower end of
-the final bracket.
+critical level, returning the accepted upper endpoint and the last rejected
+trial. Rejection may also result from lack of convergence.
 
 ```matlab
 A=[-1 0.5;0 -2]; Bu=[1;0.5]; Bw=[0.3;0.6]; Q=eye(2); Ru=1; Tp=0.2;

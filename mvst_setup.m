@@ -1,7 +1,7 @@
 function mvst_setup(opts)
 %MVST_SETUP  Put the MVST companion library on the MATLAB path and run the
-%   solver doctor.  Run ONCE after cloning, from the matlab/ directory:
-%       run('mvst_setup.m')          % or simply:  mvst_setup
+%   solver doctor.  Run once per session from the folder containing this file.
+%       mvst_setup
 %
 %   MVST_SETUP adds
 %     * this folder (the parent of the +mvst package, so MVST.SYSTEM etc.

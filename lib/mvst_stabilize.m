@@ -11,7 +11,9 @@ function res = mvst_stabilize(sys, opts)
 %     'mjls'     MVST_SOLVE_INFINITE     coupled continuous-time MJLS Riccati;
 %     'switched' MVST_CARE_CT per mode   per-mode infinite-horizon gains (valid
 %                                        for a sufficiently large dwell-time);
-%     'sampled'  MVST_IGRE_PERIODIC_SD   periodic sampled-data impulsive I-GRE;
+%     'sampled'  MVST_IGRE_PERIODIC_SD   periodic sampled-data impulsive I-GRE
+%                 with x+ = J*x-, u+ = K*x-. The default J is the identity.
+%                 Check RES.info.converged and RES.check.stable separately.
 %     'poisson'  MVST_CARE_CT_POISSON    GBM + Poissonian-jump algebraic Riccati.
 %
 %   The DISCRETE-TIME ('dt','dtmjls') and the DWELL-TIME-CONSTRAINED impulsive
@@ -61,6 +63,9 @@ function res = mvst_stabilize(sys, opts)
     end
 
     [T, modes] = normalize(sys);
+    if isfield(T,'modes') && isscalar(modes) && ~isempty(getf(T,'J',[]))
+        modes{1}.J = T.J;
+    end
     kind = resolve_kind(T, modes, opts);
     res  = struct('K', [], 'P', [], 'closedloop', [], 'check', [], ...
                   'class', kind, 'info', struct());
@@ -75,7 +80,7 @@ function res = mvst_stabilize(sys, opts)
         case 'sampled'
             res = sampled_route(res, modes{1}, opts);
         case {'poisson', 'levy'}
-            res = poisson_route(res, modes{1});
+            res = poisson_route(res, modes{1}, opts);
         case {'dt', 'dtmjls', 'impulsive'}
             res = sos_route(res, T, modes, kind, opts);
         otherwise
@@ -131,37 +136,49 @@ end
 
 function res = sampled_route(res, md, opts)
 %SAMPLED_ROUTE  Periodic sampled-data impulsive I-GRE via MVST_IGRE_PERIODIC_SD.
-    n = size(md.A, 1); m = size(md.B, 2); Tbar = md.Tbar;
+    n = size(md.A, 1); m = size(md.B, 2);
+    Tbar = getf(opts,'T',getf(md,'Tbar',[]));
+    if ~isempty(getf(md,'Jf',[])) || ~isempty(getf(md,'BJ',[]))
+        error('mvst:stabilize:sampledJump', ...
+            'The sampled-data solver requires a single uncontrolled state reset and no Poisson jumps.');
+    end
+    opts.J = getf(md,'J',eye(n));
+    opts.S = getf(md,'S',zeros(n,m));
     Ac = getf(md, 'Ac', zeros(n, n, 0));
     Bc = getf(md, 'Bc', zeros(n, m, 0));
     out = mvst_igre_periodic_sd(md.A, md.B, Ac, Bc, md.Q, md.R, Tbar, opts);
     K = out.K; res.K = K; res.P = out.P0;
-    res.info = struct('residual', out.residual, 'iters', out.iters);
+    res.info = struct('residual',out.residual,'iters',out.iters,'converged',out.converged);
     % augmented autonomous closed loop z = [x; u] (flow holds u; jump sets u=Kx)
     na  = n + m;
     Ab0 = [md.A md.B; zeros(m, na)];
+    if isempty(Ac) && isempty(Bc)
+        Ac = zeros(n,n,0); Bc = zeros(n,m,0);
+    elseif isempty(Ac)
+        Ac = zeros(n,n,size(Bc,3));
+    end
+    if isempty(Bc) && ~isempty(Ac); Bc = zeros(n,m,size(Ac,3)); end
     Nc  = size(Ac, 3); Abl = zeros(na, na, max(Nc, 1));
     if Nc == 0
         Abl = zeros(na, na, 0);
     else
         for l = 1:Nc; Abl(:, :, l) = [Ac(:, :, l) Bc(:, :, l); zeros(m, na)]; end
     end
-    Jb = [eye(n) zeros(n, m); K zeros(m, m)];
+    Jb = [opts.J zeros(n, m); K zeros(m, m)];
     cl.A = Ab0; cl.Ac = Abl; cl.J = Jb; cl.Tbar = Tbar;
     res.closedloop = cl;
     res.check = mvst_stability(cl, struct('class', 'sampled', 'T', Tbar));
 end
 
-function res = poisson_route(res, md)
-%POISSON_ROUTE  GBM + Poissonian-jump algebraic Riccati via MVST_CARE_CT_POISSON.
+function res = poisson_route(res, md, opts)
+%POISSON_ROUTE  Use the full mode, including the state-control cross weight.
     Cc = channels_cell(getf(md, 'Ac', []));
     Dc = channels_cell(getf(md, 'Bc', []));
     if numel(Dc) < numel(Cc)                     % pad input-noise channels
         Dc(end+1:numel(Cc)) = {zeros(size(md.B))};
     end
     [Jf, lamf] = pjumps(md);
-    Jc = channels_cell(Jf);
-    [P, K, info] = mvst_care_ct_poisson(md.A, md.B, Cc, Dc, Jc, lamf, md.Q, md.R);
+    [P,K,info] = mvst_care_ct(md,opts);
     res.K = K; res.P = P; res.info = info;
     Acl = md.A + md.B * K;
     Cccl = cell(1, numel(Cc));
@@ -182,7 +199,11 @@ function res = sos_route(res, T, modes, kind, opts)
 %   classes are stabilized by the timer-dependent sum-of-squares program of
 %   MVST_STABZ_SOS.  Builds the rich struct and a dwell specification, runs that
 %   engine, and reports RES.method = 'sos' alongside the timer-gain fields.
-    if isfield(T, 'modes'); rich = mvst_torich(T); else; rich = mvst_torich(modes{1}); end
+    if strcmp(kind,'impulsive') && isscalar(modes)
+        rich = mvst_torich(modes{1});
+    else
+        rich = mvst_torich(T);
+    end
     dwell = getf(opts, 'dwell', []);
     if isempty(dwell)
         switch kind
@@ -308,10 +329,10 @@ function kind = resolve_kind(T, modes, opts)
         else;         kind = 'switched';
         end
     else
-        if     hasJf && hasAc; kind = 'levy';
-        elseif hasJf;          kind = 'poisson';
-        elseif hasTbar;        kind = 'sampled';
+        if     hasTbar;        kind = 'sampled';
         elseif hasJ;           kind = 'impulsive';
+        elseif hasJf && hasAc; kind = 'levy';
+        elseif hasJf;          kind = 'poisson';
         else;                  kind = 'ct';
         end
     end

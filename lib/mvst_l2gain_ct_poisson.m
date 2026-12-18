@@ -1,5 +1,5 @@
 function gam = mvst_l2gain_ct_poisson(A, Bw, C, Dw, Cc, Dwc, Jc, lam, Dr, Thoriz, rtol)
-%MVST_L2GAIN_CT_POISSON  Mean-square L2-gain of a GBM+Poisson system.
+%MVST_L2GAIN_CT_POISSON  Finite-horizon gain estimate with Poisson jumps.
 %   GAM = MVST_L2GAIN_CT_POISSON(A,BW,C,DW,CC,DWC,JC,LAM,DR,THORIZ) returns
 %   the mean-square L2-gain by bisection for the Ito system
 %       dx = (A x + Bw w)dt + sum_l (Cc{l} x + Dwc{l} w) dW_l
@@ -16,15 +16,11 @@ function gam = mvst_l2gain_ct_poisson(A, Bw, C, Dw, Cc, Dwc, Jc, lam, Dr, Thoriz
 %                        + sum_r LAM(r) Jc{r}'S Dr{r} + C'Dw,
 %       Theta(S) = gamma^2 I - Dw'Dw - sum_l Dwc{l}'S Dwc{l}
 %                        - sum_r LAM(r) Dr{r}'S Dr{r},
-%   backward from S(T)=0 over the horizon THORIZ (default 60): the gain is
-%   <= gamma iff the solution stays bounded with Theta(S) positive
-%   definite (no finite escape).  There is no Hamiltonian eigenvalue test
-%   in the stochastic case, so this shooting test replaces it.  DWC may be
-%   an empty cell for drift-only disturbance.  The finite-horizon escape test
-%   returns a slight UNDER-estimate of the gain (escape times grow without
-%   bound as gamma approaches the gain from below); a long THORIZ and a small
-%   optional RTOL (11th argument, relative bisection tolerance, default 1e-3)
-%   tighten it.
+%   backward from S(T)=0 over THORIZ (default 60). The trial must reach
+%   the endpoint with Theta positive definite. This finite-horizon estimate
+%   need not bound the infinite-horizon gain from above. RTOL (default 1e-3)
+%   controls the bisection. Missing trailing state or disturbance diffusion
+%   channels are zero. The two lists use the same Brownian channel order.
 %
 %   See also MVST_L2GAIN_CT, MVST_GAME_GAMMA_CT_POISSON, MVST_CARE_CT_POISSON.
 if size(A,1) ~= size(A,2)
@@ -39,8 +35,26 @@ end
 if nargin < 10 || isempty(Thoriz); Thoriz = 60; end
 % optional relative bisection tolerance RTOL (default 1e-3, added 2026-10-04)
 if nargin < 11 || isempty(rtol); rtol = 1e-3; end
-n = size(A,1); m = size(Dw,2);
-if nargin < 9 || isempty(Dr); Dr = repmat({zeros(n,m)}, 1, numel(Jc)); end
+n = size(A,1); m = size(Bw,2);
+if nargin < 9; Dr = {}; end
+if isempty(Dw) || isequal(Dw,0); Dw = zeros(size(C,1),m); end
+if ~isequal(size(Dw),[size(C,1) m]) || ~ismatrix(A) || ~ismatrix(C) || ~ismatrix(Bw)
+    error('mvst:l2gain_ct_poisson:dim','Check the dimensions of A, Bw, C and Dw.');
+end
+Cc = channels(Cc,n,n,'Ac');
+Dwc = channels(Dwc,n,m,'Dwc');
+q = max(numel(Cc),numel(Dwc));
+if numel(Cc)<q; Cc(end+1:q) = {zeros(n)}; end
+if numel(Dwc)<q; Dwc(end+1:q) = {zeros(n,m)}; end
+Jc = channels(Jc,n,n,'Jf');
+Dr = channels(Dr,n,m,'Bdf');
+if numel(lam)~=numel(Jc) || numel(Dr)>numel(Jc) || ...
+        ~isnumeric(lam) || ~isreal(lam) || any(~isfinite(lam(:)) | lam(:)<0)
+    error('mvst:l2gain_ct_poisson:jumps','Each jump needs one nonnegative rate and at most one disturbance matrix.');
+end
+if numel(Dr)<numel(Jc); Dr(end+1:numel(Jc)) = {zeros(n,m)}; end
+validateattributes(Thoriz,{'numeric'},{'scalar','real','finite','positive'});
+validateattributes(rtol,{'numeric'},{'scalar','real','finite','positive'});
 dnorm = norm(Dw);
 lo = dnorm + 1e-6;
 hi = max(2*lo, 1.0);
@@ -66,11 +80,11 @@ gam = hi;
         opts = odeset('RelTol',1e-6,'AbsTol',1e-8, ...
                       'Events',@(s,p) escape(p,Rg,big));
         try
-            [ss,Y] = ode45(@(s,p) rhs(p,Rg), [0 Thoriz], zeros(n*n,1), opts);
+            [ss,Y,te] = ode45(@(s,p) rhs(p,Rg), [0 Thoriz], zeros(n*n,1), opts);
             % The escape() event stops before Theta degenerates; the isfinite
             % backstop guards the corner where ode45 returns ss(end)=Thoriz with
             % a NaN state (a NaN derivative does not truncate the time span).
-            ok = (ss(end) >= Thoriz - 1e-6) && all(isfinite(Y(end,:)));
+            ok = isempty(te) && ss(end) == Thoriz && all(isfinite(Y(end,:)));
         catch
             ok = false;                       % integrator failure = escape
         end
@@ -103,4 +117,22 @@ gam = hi;
         val = [big - norm(p); min(eig((Th+Th.')/2)) - 1e-9];
         terminate = [1; 1]; dir = [-1; -1];
     end
+end
+
+function c = channels(x,n,m,name)
+if isempty(x)
+    c = {};
+elseif iscell(x)
+    c = reshape(x,1,[]);
+elseif isnumeric(x) && ndims(x)<=3
+    c = cell(1,size(x,3));
+    for k=1:numel(c); c{k}=x(:,:,k); end
+else
+    error('mvst:l2gain_ct_poisson:dim','Invalid channel list for %s.',name);
+end
+for k=1:numel(c)
+    if ~isnumeric(c{k}) || ~isreal(c{k}) || ~isequal(size(c{k}),[n m]) || any(~isfinite(c{k}(:)))
+        error('mvst:l2gain_ct_poisson:dim','%s channel %d must be a finite real %d by %d matrix.',name,k,n,m);
+    end
+end
 end

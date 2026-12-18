@@ -10,7 +10,7 @@
 %  live in the generic wrapper MVST_STEER (class 'switched', time-varying path).
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
-mvst_latexdefaults(); D = ex_data();
+mvst_latexdefaults(); D = ex_steer_data();
 modes = D.sw.modes; Td = D.sw.Tdwell; n = modes{1}.n; m = modes{1}.m; T = 4.0;
 Mn = numel(modes);
 X0 = [3 0;0 0.5]; Xf = [1.0 0;0 1.6];

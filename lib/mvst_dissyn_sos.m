@@ -138,6 +138,8 @@ function res = mvst_dissyn_sos(sys, supply, dwell, mode, opts)
 %                @(theta) in the 'range' regime (dwell-dependent).
 %    .S          @(tau) -> storage matrix S(tau) = W(tau)^{-1} = -P(tau) (>= 0).
 %    .W          @(tau) -> the synthesis certificate W(tau) (>0).
+%                For minimum dwell-time, W, S and K remain constant
+%                for tau >= dwell.Tbar.
 %    .info       raw solved variables and solver info.
 %
 %  VALIDATION (mvst_dissyn_sos_selftest, run by mvst_dissyn_sos('selftest')):
@@ -653,9 +655,15 @@ if ~isfield(res,'info') || ~isfield(res.info,'W')
 end
 Wv = res.info.W; Yv = res.info.Y; YJv = res.info.YJ; T = res.info.T;
 pvar th;
-res.W = @(tau) evalmat(Wv, th, tau/T, n, n);
-res.S = @(tau) inv(evalmat(Wv, th, tau/T, n, n));
-res.K = @(tau) evalmat(Yv, th, tau/T, mu, n) / evalmat(Wv, th, tau/T, n, n);
+if strcmp(dwell.type,'minimum')
+    normalizedTime = @(tau) min(tau/T,1);
+else
+    normalizedTime = @(tau) tau/T;
+end
+W = @(tau) evalmat(Wv, th, normalizedTime(tau), n, n);
+res.W = W;
+res.S = @(tau) inv(W(tau));
+res.K = @(tau) evalmat(Yv, th, normalizedTime(tau), mu, n) / W(tau);
 res.KJ = [];
 if res.info.needJump
     switch dwell.type

@@ -149,6 +149,58 @@ classdef tpos < matlab.unittest.TestCase
         % =============================================================== %
         %  Stabilization: design a gain and certify closure               %
         % =============================================================== %
+        function staticFeedthrough(tc)
+            s=struct('A',-1,'Bc',0,'Ec',1,'Cc',1,'Dw',2,'Dc',0);
+            o=struct('class','ct','norm','Linf');
+            for name={'Dw','F','Fc'}
+                q=rmfield(s,'Dw');
+                q.(name{1})=2;
+                r=mvst_pos_stabilize(q,o);
+                tc.assertTrue(r.feas);
+                tc.verifyEqual(r.gamma,3,'AbsTol',tc.tol);
+            end
+            s.F=3; s.Fc=4;
+            r=mvst_pos_stabilize(s,o);
+            tc.verifyEqual(r.gamma,5,'AbsTol',tc.tol);
+        end
+
+        function staticRectangular(tc)
+            % With no control or injection, the steady-state gain matrix
+            % is [2 2 6; 2 6 7]. Its maximum row and column sums differ.
+            s=struct('A',-1,'Bc',0,'Ec',[1 2 3],'Cc',[1;2], ...
+                'Cinj',0,'Cz',[1;2],'Dw',[1 0 3;0 2 1]);
+            o=struct('class','ct','norm','Linf');
+            r=mvst_pos_stabilize(s,o);
+            tc.assertTrue(r.feas);
+            tc.verifyEqual(r.gamma,15,'AbsTol',tc.tol);
+            o.norm='L1';
+            r=mvst_pos_stabilize(s,o);
+            tc.assertTrue(r.feas);
+            tc.verifyEqual(r.gamma,13,'AbsTol',tc.tol);
+            s.Fz=zeros(2,3);
+            r=mvst_pos_stabilize(s,o);
+            tc.verifyEqual(r.gamma,9,'AbsTol',tc.tol);
+        end
+
+        function staticControlFeedthrough(tc)
+            s=struct('A',-1,'Bc',0,'Ec',1,'Cc',1,'Cinj',0,'Dc',1);
+            for name={'Linf','L1'}
+                o=struct('class','ct','norm',name{1});
+                tc.verifyError(@() mvst_pos_stabilize(s,o),'mvst:pos:staticDc');
+            end
+        end
+
+        function staticDisturbanceData(tc)
+            s=struct('A',-1,'Bc',0,'Ec',1,'Cc',1,'Cinj',0);
+            for name={'Linf','L1'}
+                o=struct('class','ct','norm',name{1});
+                for f={-1,NaN,Inf,1i,[0 1]}
+                    s.Dw=f{1};
+                    tc.verifyError(@() mvst_pos_stabilize(s,o),'mvst:pos:gaindata');
+                end
+            end
+        end
+
         function ctStabilizeCertifiesClosure(tc)
             % Metzler but NOT Hurwitz open loop (eig = 1,-2); feedback must
             % render A + Bc K Metzler AND Hurwitz.

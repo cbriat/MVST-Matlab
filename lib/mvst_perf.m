@@ -51,11 +51,11 @@ function res = mvst_perf(sys, arg2, opts)
 %                output term (backend MVST_PERF_DWELL).
 %
 %   DWELL-TIME FAMILIES.  For 'e2p','peak','h2', OPTS.dwell in {'min','range'}
-%   selects the genuinely timer-dependent supersolution tube / budget
+%   selects the timer-dependent supersolution tube / budget
 %   certificates (prop:perf:peakgaindwell, th:perf:e2p:MDT/RDT,
 %   th:perf:h2:MDT/RDT, prop:perf:ptpint:dwell), solved by the SOS-timer backend
 %   MVST_PERF_DWELL; OPTS.dwell absent (or 'constant') keeps the exact steady /
-%   periodic Gramian engine.
+%   periodic Gramian calculation.
 %
 %  CLASS COVERAGE (which class-measure pairs the book states conditions for
 %  and this dispatcher computes; every other pair raises
@@ -96,8 +96,18 @@ function res = mvst_perf(sys, arg2, opts)
 %
 %  OPTS (dispatcher): .class forces the class; .Tbar / .J supply the period
 %  and reset for the impulsive Gramian measures; .npts / .nprofper / .profpts
-%  tune the Gramian quadrature (see below); any field is also forwarded to
+%  set the plotting grids (see below). Any field is also forwarded to
 %  MVST_L2GAIN for the induced gains.
+%
+%  For a stable period map, an augmented matrix exponential integrates the
+%  output power. The periodic .e2psq and .p2psq are numerical upper bounds
+%  on the peak eigenvalue and peak trace, respectively, including the
+%  interpolation error between samples. As with the Lyapunov equation,
+%  these bounds do not account for floating-point errors. The fields
+%  .e2psqLower and .p2psqLower give the largest sampled values after
+%  refinement. If .peakConverged is false, the relative gap exceeds 1e-8
+%  for at least one of the bounds. The original plotting samples are
+%  returned in .tau, .power and .lambda.
 %
 %  ------------------------------------------------------------------------
 %  (2) LEGACY GRAMIAN BATCH (backward compatible):
@@ -249,7 +259,9 @@ switch cls
         g = gramian_core(A, J, Tbar, Bw, C, opts);
         H2sq = g.H2sq;  e2psq = g.e2psq;  p2psq = g.p2psq;
         extra = struct('Pi', g.Pi, 'Pifun', g.Pifun, 'tau', g.tau, ...
-                       'power', g.power, 'lambda', g.lambda);
+                       'power', g.power, 'lambda', g.lambda, ...
+                       'e2psqLower',g.e2psqLower,'p2psqLower',g.p2psqLower, ...
+                       'peakConverged',g.peakConverged);
 end
 
 res = struct();
@@ -338,6 +350,9 @@ res.Pi    = g.Pi;     res.Pifun = g.Pifun;
 res.Wc    = g.Wc;     res.M = g.M;
 res.tau   = g.tau;    res.power = g.power;    res.lambda = g.lambda;
 res.profile = g.profile;
+res.e2psqLower = g.e2psqLower;
+res.p2psqLower = g.p2psqLower;
+res.peakConverged = g.peakConverged;
 
 % ---- optional Monte-Carlo cross-check of the H2 cost ----
 mc = mvst_getf(opts,'mc',false);
@@ -354,53 +369,131 @@ end
 end
 
 % =========================================================================
-%  SHARED GRAMIAN CORE (identical numerics to the historical implementation)
+%  PERIODIC GRAMIAN
 % =========================================================================
 function g = gramian_core(A, J, Tbar, Bw, C, opts)
 npts     = mvst_getf(opts,'npts',200);
 nprofper = mvst_getf(opts,'nprofper',1);
 profpts  = mvst_getf(opts,'profpts',120);
 
-Q = Bw*Bw.';                                     % disturbance intensity
-
-% ---- one-period flow Gramian and monodromy ----
-Wc = vanloan_gram(A, Q, Tbar);
-M  = J*expm(A*Tbar);
-
-% ---- steady periodic Gramian at the reset instant: Pi0 - M Pi0 M' = J Wc J' ---
-Pi0 = dlyap_kron(M, J*Wc*J.');
-
-% ---- propagate Pi(tau) over one period ----
-Pifun = @(tau) expm(A*tau)*Pi0*expm(A.'*tau) + vanloan_gram(A, Q, tau);
-
-tau = linspace(0, Tbar, npts);
-power  = zeros(size(tau));
-lambda = zeros(size(tau));
-for i = 1:numel(tau)
-    S = C*Pifun(tau(i))*C.';
-    power(i)  = trace(S);
-    lambda(i) = max(real(eig(S)));
+validateattributes(Tbar,{'numeric'},{'real','scalar','positive','finite'});
+validateattributes(npts,{'numeric'},{'real','scalar','integer','>=',2,'finite'});
+validateattributes(profpts,{'numeric'},{'real','scalar','integer','>=',2,'finite'});
+validateattributes(nprofper,{'numeric'},{'real','scalar','integer','nonnegative','finite'});
+M = J*expm(A*Tbar);
+% A computed radius a few rounding units below one does not distinguish
+% a stable system from a rotation with a unit-modulus eigenvalue.
+if any(~isfinite(M(:))) || max(abs(eig(M))) >= 1-32*eps(class(M))
+    error('mvst:perf:unstable','The period map J*expm(A*Tbar) must be numerically Schur stable.');
 end
 
-g = struct();
-g.H2sq  = trapz(tau, power)/Tbar;    % average output power
-g.e2psq = max(lambda);               % peak eigenvalue along the Gramian
-g.p2psq = max(power);                % peak output power (intensity ptp)
-g.Pi    = Pi0;  g.Pifun = Pifun;  g.Wc = Wc;  g.M = M;
-g.tau   = tau;  g.power = power;   g.lambda = lambda;
+% For p = vec(Pi), integrate p' = L*p + vec(Q) together with the output
+% power integral. Neither A nor L needs to be invertible.
+n = size(A,1);
+Q = Bw*Bw.';
+R = C.'*C;
+L = kron(eye(n),A) + kron(A,eye(n));
+D = [L Q(:); zeros(1,n*n+1)];
+F = expm([D zeros(n*n+1,1); R(:).' 0 0]*Tbar);
+Wc = reshape(F(1:n*n,end-1),n,n);
+Wc = (Wc+Wc.')/2;
+Pi0 = dlyap_kron(M,J*Wc*J.');
+y0 = [Pi0(:);1];
+g.H2sq = F(end,1:end-1)*y0/Tbar;
+if ~isfinite(g.H2sq) || g.H2sq < 0
+    error('mvst:perf:power','The calculated mean power must be finite and nonnegative.');
+end
+g.Pi = Pi0; g.Wc = Wc; g.M = M;
+g.Pifun = @(tau) covariance(expm(D*tau)*y0,n);
 
-% ---- output-power profile over several periods (for plotting) ----
-tt = []; pw = []; Pcur = Pi0;
-for c = 1:nprofper
-    ts = linspace(0, Tbar, profpts);
-    for i = 1:numel(ts)
-        Pit = expm(A*ts(i))*Pcur*expm(A.'*ts(i)) + vanloan_gram(A, Q, ts(i));
-        tt(end+1) = (c-1)*Tbar + ts(i);   %#ok<AGROW>
-        pw(end+1) = trace(C*Pit*C.');      %#ok<AGROW>
+% Keep the requested plotting grid separate from the peak calculation.
+g.tau = linspace(0,Tbar,npts);
+h = Tbar/(npts-1);
+Y = period_samples(D,y0,h,npts);
+values = output_values(C,Y);
+g.lambda = values(1,:);
+g.power = values(2,:);
+[lo,hi,g.peakConverged] = peak_bounds(A,C,D,h,Y,values);
+g.e2psq = hi(1); g.e2psqLower = lo(1);
+g.p2psq = hi(2); g.p2psqLower = lo(2);
+
+% Pi0 is the periodic solution, so each period has the same profile.
+ts = linspace(0,Tbar,profpts);
+V = output_values(C,period_samples(D,y0,Tbar/(profpts-1),profpts));
+tt = reshape(ts(:)+(0:nprofper-1)*Tbar,1,[]);
+g.profile = struct('t',tt,'power',repmat(V(2,:),1,nprofper));
+end
+
+function Y = period_samples(D,y0,h,N)
+F = expm(D*h);
+Y = zeros(numel(y0),N);
+Y(:,1) = y0;
+for i = 2:N
+    Y(:,i) = F*Y(:,i-1);
+end
+end
+
+function P = covariance(y,n)
+P = reshape(y(1:n*n),n,n);
+P = (P+P.')/2;
+end
+
+function V = output_values(C,Y)
+V = zeros(2,size(Y,2));
+for i = 1:size(Y,2)
+    S = C*covariance(Y(:,i),size(C,2))*C.';
+    V(:,i) = [max(eig((S+S.')/2)); trace(S)];
+end
+if any(~isfinite(V(:)))
+    error('mvst:perf:power','The output covariance must be finite.');
+end
+end
+
+function [lo,hi,done] = peak_bounds(A,C,D,h,Y,V)
+% On [t,t+h], Pi''(t+s) = exp(A*s)*Pi''(t)*exp(A.'*s). Hence
+%   ||Pi''(t+s)||_2 <= exp(2*mu*h)*||Pi''(t)||_F,
+% where mu is the nonnegative part of the logarithmic norm of A.
+% Linear interpolation has error at most h^2/8 times this bound.
+% Apply it to v.'*C*Pi*C.'*v for unit v and sum over the rows of C
+% for the trace. Convexity bounds the interpolant by its endpoint maxima.
+mu = max(0,max(eig((A+A.')/2)));
+scale = [norm(C,2)^2; norm(C,'fro')^2];
+lo = max(V,[],2);
+frozen = lo;
+left = V(:,1:end-1); right = V(:,2:end);
+Y = Y(:,1:end-1);
+% Keep an upper bound for every interval removed from consideration.
+% At the evaluation limit the bounds still apply, with a larger gap.
+budget = 32768;
+while true
+    curvature = vecnorm(D*(D*Y));
+    err = (h^2/8)*(scale*curvature);
+    if 2*mu*h > log(realmax)
+        err(err>0) = Inf;
+    else
+        err = exp(2*mu*h)*err;
     end
-    PT = expm(A*Tbar)*Pcur*expm(A.'*Tbar) + Wc;  Pcur = J*PT*J.';   % jump
+    ub = max(left,right)+err;
+    if any(isnan(ub(:)))
+        error('mvst:perf:power','The interpolation bound could not be evaluated.');
+    end
+    hi = max(frozen,max(ub,[],2));
+    active = any(ub > (1+1e-8)*lo,1);
+    done = ~any(active);
+    if done || nnz(active)>budget
+        return
+    end
+    frozen = max([frozen ub(:,~active)],[],2);
+    budget = budget-nnz(active);
+    h = h/2;
+    Y = Y(:,active);
+    mid = expm(D*h)*Y;
+    vm = output_values(C,mid);
+    lo = max(lo,max(vm,[],2));
+    left = [left(:,active) vm];
+    right = [vm right(:,active)];
+    Y = [Y mid];
 end
-g.profile = struct('t', tt, 'power', pw);
 end
 
 % =========================================================================

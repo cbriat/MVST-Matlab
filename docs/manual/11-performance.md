@@ -52,7 +52,7 @@ and the measures are its trace and its largest eigenvalue over a period.
 ### The measures, defined
 
 `S.perf(measure)` computes a named performance measure, routing per system class
-to the matching exact engine (Riccati / lifted-eigenvalue for the induced gains,
+to the matching engine (Riccati / lifted-eigenvalue for the induced gains,
 Lyapunov Gramian for the covariance measures). The measures are the following.
 
 The **mean-square L2 gain** `'l2'` is the worst-case energy amplification (the
@@ -113,7 +113,7 @@ value and `res.measure` / `res.class` the resolved names.
 
 ### Coverage matrix
 
-Not every measure is characterized for every class by the exact engines. The
+Not every measure is characterized for every class by the available methods. The
 dispatcher computes the pairs below and raises `mvst:perf:unsupported` (naming
 the nearest supported pair) for the rest:
 
@@ -126,8 +126,17 @@ the nearest supported pair) for the rest:
 | `h2` | yes | no | no | yes | no |
 
 The induced gains (`l2`, `tracegain`) inherit every class of `mvst_l2gain`. The
-Gramian measures (`e2p`, `peak`, `h2`) are exact for the continuous-time system
-and its constant dwell-time impulsive / sampled instance. Two further families
+periodic Gramian requires a Schur stable period map. The integral for
+`H2sq` is computed by an augmented matrix exponential. For the periodic
+problem, `e2psq` and `p2psq` bound the maxima of the largest eigenvalue
+and the trace of the output covariance, respectively. The calculation
+uses a second derivative bound between samples and is subject to
+roundoff. The fields `e2psqLower` and `p2psqLower` give sampled lower
+bounds. The flag `peakConverged` indicates whether both relative gaps
+are at most $10^{-8}$. The arrays `tau`, `power` and `lambda` are
+provided for plotting.
+
+Two further families
 are routed to the dwell-time backend `mvst_perf_dwell` (next section): the
 minimum and range dwell-time versions of `e2p`, `peak`, and `h2` (select with
 `opts.dwell`), and the deterministic peak-to-peak (star-norm) measure `p2p`,

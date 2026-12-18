@@ -19,10 +19,10 @@ $$
   + \sum_{l} (A_l x + B_l u)\,\mathrm{d}W_l ,
 $$
 
-with independent scalar Brownian increments `dW_l`; spontaneous (Poisson) jumps
-`x^+ = J_r x + B_{J,r} u` firing at rate `lambda_r` may be added. The toolbox
-carries `A`, `B` (drift and control input), the multiplicative-noise channels
-`A_l`, `B_l` (`Ac`, `Bc`), and the jump data (`Jf`, `lamf`, `BJf`).
+with independent scalar Brownian increments. The Riccati solvers
+accept Poisson state resets $x^+=J_r x$ at rates $\lambda_r$ through
+`Jf` and `lamf`. For these solvers $B_{J,r}=0$ in the expressions below.
+A control acting at the jump requires a separate minimization.
 
 **Why matrices.** All second-order information is carried by the joint
 second-moment matrix
@@ -72,11 +72,11 @@ J_\infty = \int_{0}^{\infty} \langle Z, X(t)\rangle\,\mathrm{d}t ,
      = \sum_{i} \pi_i^{\mathrm{ss}} \langle P_i, W_i\rangle ,
 $$
 
-where `W_i` is the additive process-noise intensity of mode `i` and
-`pi^ss` is the stationary distribution of the switching Markov chain (for a
-single mode the sum is one term `<P,W>`). The average-cost problem is the right
-one under persistent excitation: `J_infty` is then infinite, but `rho` is
-finite.
+where $W_i$ is the additive noise covariance in mode $i$ and
+$\pi^{\mathrm{ss}}$ is the limiting distribution for the specified
+initial law. Each closed class contributes its stationary law weighted
+by the probability of entering that class. For two absorbing modes the
+limiting distribution is the initial distribution.
 
 **The impulsive generalized Riccati equation (I-GRE).** Optimality is certified
 by a dual variable `P = P^*` in `C^{n x n}`, using the Hermitian-part operator
@@ -115,11 +115,20 @@ K^{\star} = -(\mathcal{C}_Z)_3^{-1} (\mathcal{C}_Z)_2^{*} ,
 J^{\star} = \langle P, X_0\rangle = \operatorname{tr}(P X_0) ,
 $$
 
-with `X_0 = X_1(0)` the initial second moment. The singular case
-(`(C_Z)_3` rank-deficient, free or singular inputs) is handled by the
-pseudoinverse form; the book develops it, and the SOS layer certifies it
-without inverting anything. **Standing assumptions:** `(A,B)` stabilizable and
-`(A, Q^{1/2})` detectable for the infinite-horizon problem, `Q >= 0`, `R > 0`.
+with `X_0 = X_1(0)` the initial second moment. The Riccati solvers require a positive definite input block at
+each evaluation. They reject a singular or indefinite block. A stationary
+point alone need not minimize the cost. The finite-horizon solver returns
+a cost only after reaching the initial time.
+
+For the infinite horizon the solver seeks a stabilizing solution. It
+checks the algebraic equation and the spectrum of the closed-loop
+second-moment generator, including mode transitions and Poisson resets.
+Failure to verify a solution raises an error. This outcome alone does
+not prove that the optimal cost is infinite. Without detectability the
+unrestricted minimum can differ from the minimum over stabilizing
+controls. For example, for $\dot x=x+u$ and running cost $u^2$, zero
+control has zero cost, whereas the stabilizing Riccati solution is
+$P=2$ and gives $u=-2x$.
 
 **What the solver returns.** Each engine returns the dual `P` (the I-GRE
 solution), the gain `K^star`, and the cost: `.cost = <P,X0>` for the finite and
@@ -133,7 +142,7 @@ Three methods price the three horizons of the chapter:
 
 - `S.ocfinite(T)`: the finite-horizon differential I-GRE on `[0,T]` integrated
   backward from `P(T) = Z_T`, via `mvst_solve_finite`;
-- `S.ocinfinite()`: the infinite-horizon (algebraic, coupled) I-GRE, via
+- `S.ocinfinite()`: the algebraic I-GRE, via
   `mvst_solve_infinite`;
 - `S.ocaverage()`: the long-term average cost rate `rho`, via
   `mvst_solve_average`.
@@ -160,8 +169,8 @@ strictly less cost than the infinite one, and closes the gap as `T` grows.
 
 ### Average cost
 
-The long-term average cost rate `rho` weights the stationary running cost by the
-noise intensity `W`:
+The method `S.ocaverage` uses the additive noise covariance `W`.
+The finite and infinite total costs refer to the system without this forcing.
 
 ```matlab
 S = mvst.System.ct([-1 0;0 -2], [1;1], 'Q', eye(2), 'R', 1, 'W', eye(2));
@@ -171,17 +180,15 @@ fprintf('average rho = %.6f\n', S.ocaverage().rho);
 average rho = 0.661064
 ```
 
-`S.ocaverage` returns the infinite-horizon solution plus the extra field
-`rho`. Result structs additionally carry the optimal gain `K` and the Riccati
-solution `P` (both `1 x M` cells, one entry per mode).
+The result contains the limiting probabilities `piss`, the expected
+average cost rate `rho` and the mode-dependent matrices `P` and `K`.
+If several closed classes are accessible, the rate along one trajectory
+can depend on the class reached.
 
 ## Worked case study: horizon convergence and the closed loop
 
-This end-to-end example prices a single non-normal mode over a sweep of
-horizons, confirms the monotone convergence to the infinite-horizon value,
-extracts the optimal gain, verifies that it stabilizes the closed loop, and
-cross-checks the whole solution against the exact algebraic Riccati engine
-`mvst_care_ct`. Every number below is produced by the run.
+The following example compares the finite-horizon and infinite-horizon
+costs and evaluates the eigenvalues of the closed-loop matrix.
 
 ```matlab
 S = mvst.System.ct([-1 0.2; 0 -2], [1;0.5], ...
@@ -190,7 +197,7 @@ for T = [0.5 1 2 5 10]
     fprintf('T=%5.1f  cost=%.6f\n', T, S.ocfinite(T).cost);
 end
 ri = S.ocinfinite();
-fprintf('infinite cost = %.6f  (iters=%d, residual=%.2e)\n', ...
+fprintf('infinite cost = %.6f  (iters=%d, error=%.2e)\n', ...
         ri.cost, ri.iters, ri.residual);
 fprintf('average rho    = %.6f\n', S.ocaverage().rho);
 K = ri.K{1};
@@ -208,7 +215,7 @@ T=  1.0  cost=0.650952
 T=  2.0  cost=0.693441
 T=  5.0  cost=0.697055
 T= 10.0  cost=0.697057
-infinite cost = 0.697057  (iters=2, residual=1.53e-11)
+infinite cost = 0.697057  (iters=1, error=2.34e-12)
 average rho    = 0.209117
 optimal gain K = [-0.2286 -0.071784]
 eig(A)   = [-2;-1]
@@ -216,16 +223,11 @@ eig(Acl) = [-2.0173;-1.2472]
 ||K-Kcare|| = 0.0e+00   ||P-Pcare|| = 0.0e+00
 ```
 
-Interpretation of the run: the finite-horizon cost climbs monotonically from 0.523734 at
-`T = 0.5` and settles at 0.697057 by `T = 10`, matching the infinite-horizon
-value to six digits (the algebraic solve itself needs only two Gauss-Seidel
-iterations to a residual of 1.5e-11). The average-cost rate `rho = 0.209117` is
-the noise-weighted stationary running cost, a different quantity from the
-transient cost. The optimal gain shifts both eigenvalues left (from `-1, -2` to
-`-1.25, -2.02`), so the closed loop is stable. Finally the Riccati solution `P`
-and the gain `K` recovered from the infinite-horizon engine agree with the
-exact algebraic Riccati solver to machine precision, so the horizon result and
-the closed-form result are the same object.
+The finite-horizon cost increases from 0.523734 to 0.697057.
+At ten time units the cost agrees with the infinite-horizon value to
+six decimal places. The eigenvalues of the closed-loop matrix are
+approximately $-1.25$ and $-2.02$. The last line compares the object
+method with a direct call to the same algebraic solver.
 
 ## SOS layer: `mvst_oc_sos`
 
@@ -246,7 +248,7 @@ stabilizing solution `P^star`, from which the gain is recovered as
 `K^star = -(C_Z)_3^{-1}(C_Z)_2^*`. The routine returns a primal cost, a dual
 (moment) cost, and the recovered `P` and `K`. The multiplicative-noise and
 Poisson terms enter `P` linearly, so the program stays affine. The example
-below builds a thin mode, solves the exact algebraic Riccati with
+below builds a thin mode, solves the algebraic Riccati equation with
 `mvst_care_ct`, then the SOS dual, and compares:
 
 ```matlab
@@ -259,13 +261,12 @@ fprintf('||P_sos-P_ric||=%.2e  ||K_sos-K_ric||=%.2e\n', ...
 ```
 ```
 SOS cost primal=0.661064  dual=0.661064
-||P_sos-P_ric||=4.79e-10  ||K_sos-K_ric||=5.32e-10
+||P_sos-P_ric||=4.80e-10  ||K_sos-K_ric||=5.33e-10
 ```
 
 The SOS primal and dual costs coincide (0.661064) and match the
 infinite-horizon value above, and the recovered `P` and `K` agree with the
-Riccati solution to about 1e-10. The gap between the two is the SOS relaxation
-gap at this certificate degree, negligible here. The multi-mode / dwell-time
+Riccati solution to within $10^{-9}$ in Frobenius norm. The multi-mode / dwell-time
 variant is `mvst_oc_sos_modes`, which handles the periodic, minimum, and range
 dwell-time regimes by a timer-dependent certificate. The SOS layer requires
 SOSTOOLS and an SDP backend; the Riccati horizons need only base MATLAB.
