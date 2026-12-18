@@ -80,6 +80,32 @@ classdef tocverification < matlab.unittest.TestCase
             [P,K] = mvst_care_ct_poisson(1,1,{},{},{1},1,0,1);
             tc.verifyEqual([P K],[2 -2],'AbsTol',1e-8);
         end
+        function manualStabilization(tc)
+            % Check the printed margins with the full second-moment matrix.
+            A=[0 1;1 0.5]; B=[0;1];
+            margins=[-1.8162 -1.5483 -0.7905 -0.0985];
+            levels=[0 0.3 0.6 0.9];
+            for j=1:numel(levels)
+                C=levels(j)*[0 0;1 0]; D=levels(j)*B;
+                S=mvst.System.ct(A,B,'Q',eye(2),'R',1,'Ac',C,'Bc',D);
+                r=S.stabilize();
+                F=A+B*r.K; G=C+D*r.K;
+                L=kron(eye(2),F)+kron(F,eye(2))+kron(G,G);
+                alpha=max(real(eig(L)));
+                tc.verifyTrue(r.check.stable);
+                tc.verifyEqual(r.check.margin,alpha,'AbsTol',1e-9);
+                tc.verifyEqual(alpha,margins(j),'AbsTol',5e-5);
+            end
+        end
+        function manualNoiseLimit(tc)
+            % The analytical obstruction also holds at equality.
+            for sigma=[1 1.2 1.5 1.8]
+                S=mvst.System.ct([0 1;1 0.5],[0;1],'Q',eye(2),'R',1, ...
+                    'Ac',sigma*[0 0;1 0],'Bc',sigma*[0;1]);
+                tc.verifyError(@() S.stabilize(struct('Tmax',10)), ...
+                    'mvst:care_ct:converge');
+            end
+        end
         function coupled(tc)
             % Compare against the exact linear flow for two uncontrolled modes.
             m1 = mvst_mode(-1,0,1,1,'Jf',2,'lamf',0.5);

@@ -9,7 +9,8 @@ function d = mvst_figdir(varargin)
 %
 %   Example:
 %       setenv('MVST_FIGDIR', fullfile(tempdir, 'mvst_out'));
-%       ex_mjls_gains                      % writes under tempdir/mvst_out
+%       mvst_setup('examples',true)
+%       ex01_mjls_gains                   % writes under tempdir/mvst_out
 %
 %   See also MVST_SAVEPDF, MVST_TEXDATA.
 d = getenv('MVST_FIGDIR');

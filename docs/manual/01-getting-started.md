@@ -71,12 +71,22 @@ need either solver.
 
 ### MATLAB version
 
-The floor is **R2020a**: the code uses `arguments` blocks (R2019b) and
-`exportgraphics` (R2020a, used for figure export). It is developed and tested on
-**R2025a**; older releases are not tested, and GNU Octave is not supported. The
-exact engines (Riccati, stability, steering, games, L2 gain) need only base
-MATLAB: no Control System Toolbox is required (the Lyapunov solves use
-`sylvester` and a Kronecker solve).
+The toolbox requires MATLAB R2020a or later. The examples were
+tested under R2025a. Earlier releases have not been tested. GNU
+Octave is unsupported. The Riccati-based routines for stability,
+optimal control, steering, games and L2 gain use base MATLAB.
+The Lyapunov equations in `mvst_perf` and `mvst_kyp` use
+`sylvester` or a Kronecker solve.
+
+The following examples require additional MATLAB toolboxes.
+
+- Control System Toolbox supplies `place` for `ex_stab_sd_sos`,
+  `ex_stab_rates_combined` and `ex_stabz_sd_sos`. The example
+  `ex_high_lift` uses `dlyap` and `ex_high_transient` uses both
+  `lyap` and `dlyap`.
+- Statistics and Machine Learning Toolbox supplies `poissrnd` for
+  `ex_stabz_levy`.
+- Optimization Toolbox supplies `linprog` for `ex_cones_invariance`.
 
 ## The solver doctor
 

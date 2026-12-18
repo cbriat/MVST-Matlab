@@ -4,8 +4,9 @@ MVST (the code in `lib/`, `+mvst/`, `bookutil/`, `examples/`, `tests/` and the r
 license (`LICENSE`).
 
 The folder `thirdparty/` is an aggregate of independent components that are NOT part of MVST and
-remain under their own licenses, unmodified and with their license files intact. Details
-(versions, upstream URLs, snapshot dates) are in `thirdparty/VERSIONS.md`.
+retain their own licenses. The SOSNOSDP source files, license and manual
+are included. Temporary files generated when compiling its manual are
+excluded. The versions, upstream URLs and snapshot dates are in `thirdparty/VERSIONS.md`.
 
 | Component | License | License file |
 |---|---|---|

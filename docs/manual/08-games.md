@@ -227,7 +227,7 @@ r = mvst_game_mixed(sys);
 fprintf('iters=%d residual=%.1e h2cost=%.4f\n',r.iters,r.residual,r.h2cost);
 ```
 ```
-iters=8 residual=1.1e-10 h2cost=0.7082
+iters=8 residual=6.0e-11 h2cost=0.7082
 ```
 
 The gains are `res.Ku = [-0.4606 -0.2072]` and `res.Kw = [0.1978 0.2655]`. Below
@@ -246,7 +246,7 @@ r = mvst_game_nash(sys);
 fprintf('iters=%d residual=%.1e cost=%s\n',r.iters,r.residual,mat2str(r.cost,4));
 ```
 ```
-iters=3 residual=6.9e-11 cost=[0.665 -0.665]
+iters=3 residual=4.8e-14 cost=[0.665 -0.665]
 ```
 
 `res.K{i}` and `res.P{i}` are the equilibrium gains and duals; the zero-sum

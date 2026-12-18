@@ -7,11 +7,8 @@ This chapter covers state-feedback stabilization: the exact Riccati routes of
 `mvst_stabz_sos`. It corresponds to the companion monograph chapter
 **Stabilization**.
 
-It opens with the mathematical setting (the feedback structure, the closed-loop
-covariance generator, the Riccati equation the exact route solves, and the
-convexified change of variables behind the dwell-time synthesis), documents both
-engines, and closes with an end-to-end case study that designs, certifies, and
-interprets a family of feedbacks up to the mean-square stabilizability limit.
+The example in Section 4.3 illustrates how multiplicative noise in the
+input channel can prevent mean-square stabilization.
 
 ## Mathematical setting
 
@@ -40,42 +37,78 @@ be mean-square stabilizable even when its deterministic part is.
 
 ### The Riccati route
 
-For the classes with an exact route, the optimal stabilizing gain comes from the
-stabilizing solution $P\succ0$ of the continuous-time **indefinite / stochastic
-algebraic Riccati equation** (the I-GRE). This is exactly what the engines
-`mvst_ric_ct` / `mvst_care_ct` compute on real data (see the data-scope note in
-[Systems](02-systems.md)), so it is written here in the real (transpose) form the
-code uses:
+For real data, assume that
 
-$$\operatorname{He}(A^{\top}P)+\sum_{l=1}^{q}A_l^{\top}P A_l+Q-S^{\top}\Theta^{-1}S=0,$$
+$$
+\begin{bmatrix}Q&S_{\times}\\S_{\times}^{\top}&R\end{bmatrix}\succeq0,
+\quad R\succ0.
+$$
 
-with the noise-weighted quantities
+The stochastic algebraic Riccati equation (I-GRE) is given by
 
-$$\Theta=R+\sum_{l=1}^{q}B_l^{\top}P B_l,\qquad S=B^{\top}P+S_{\times}^{\top}+\sum_{l=1}^{q}B_l^{\top}P A_l,$$
+$$
+\operatorname{He}(A^{\top}P)+\sum_{l=1}^{q}A_l^{\top}P A_l+Q-S^{\top}\Theta^{-1}S=0,
+$$
 
-where $Q=Q^{\top}\succeq0$ and $R=R^{\top}\succ0$ are the state and input weights
-and $S_{\times}$ the cross weight. Here $\operatorname{He}(A^{\top}P)=A^{\top}P+PA$.
-The stabilizing gain is the completion of squares
+where
 
-$$K=-\Theta^{-1}S,\qquad u=Kx.$$
+$$
+\begin{aligned}
+\Theta&=R+\sum_{l=1}^{q}B_l^{\top}P B_l,\\
+S&=B^{\top}P+S_{\times}^{\top}+\sum_{l=1}^{q}B_l^{\top}P A_l.
+\end{aligned}
+$$
 
-Two features distinguish it from the deterministic ARE: the diffusion channels
-add $\sum_l A_l^{\top}P A_l$ to the state term, and the input channels make the
-control weight $\Theta=R+\sum_l B_l^{\top}P B_l$ state-solution-dependent. When
-$R+\sum_l B_l^{\top}PB_l$ fails to stay positive definite the design has hit the
-mean-square stabilizability limit and no stabilizing $P\succ0$ exists.
+If the equation admits a stabilizing solution $P\succeq0$, then the gain
 
-The toolbox obtains $P$ by the monotone-limit construction of the monograph:
-integrate the differential I-GRE $\dot P=-\mathcal{R}(P)$ backward from
-$P(T)=0$ over a growing horizon until the residual $\|\mathcal{R}(P)\|$ is
-negligible; $P_T$ increases monotonically to $P_\infty$. This needs only ODE
-integration.
+$$
+K=-\Theta^{-1}S
+$$
 
-Per-class variants keep the same shape: the `mjls` class solves the **coupled**
-Riccati system (one $P_i$ per mode, coupled through $\sum_j\pi_{ji}P_j$ added to
-the state term), the `poisson` class adds the jump term
-$\sum_r\lambda_r(J_r^{*}P J_r-P)$, and the `sampled` class solves the periodic
-sampled-data I-GRE over one sampling interval.
+minimizes the infinite-horizon cost among stabilizing state-feedback
+gains. The solution may be singular. For $A=-1$,
+$B=R=1$ and zero state and cross weights, in the absence of noise,
+the stabilizing solution is $P=0$.
+
+The routine `mvst_care_ct` integrates the differential Riccati
+equation backward in time. It applies Newton iterations when the
+current gain is stabilizing and increases the horizon if necessary.
+The routine checks the Riccati equation and the spectral abscissa of
+the closed-loop second-moment generator. It also checks the positive
+definiteness of $\Theta$ at each evaluation. Failure of this last
+test alone gives no conclusion on mean-square stabilizability.
+
+The choice of terminal weight matters. Replacing $A=-1$ by $A=1$ in
+the above example yields
+
+$$
+2P-P^2=0.
+$$
+
+With zero terminal weight the differential solution is identically
+zero for every horizon. Only $P=2$ yields a stabilizing gain, namely
+$K=-2$. When the iteration reaches an unstable stationary solution,
+the routine retries with terminal weight $I_n$ if the horizon limit
+has not been reached.
+
+For a Markov jump system with generator $\Pi=(\pi_{ij})$ whose rows
+sum to zero, the coupling terms in the forward second-moment equation
+and the backward Riccati equation are, respectively,
+
+$$
+\sum_j\pi_{ji}X_j
+\quad\text{and}\quad
+\sum_j\pi_{ij}P_j.
+$$
+
+For Poisson state resets the additional term in the Riccati equation is
+
+$$
+\sum_r\lambda_r(J_r^{\top}P J_r-P).
+$$
+
+For periodic sampled-data systems the routine solves the periodic
+I-GRE over one sampling interval.
 
 ### Convexified dwell-time synthesis
 
@@ -104,10 +137,9 @@ companion monograph.
 
 ## Exact synthesis: `S.stabilize`
 
-`S.stabilize` designs a mean-square stabilizing feedback `u = K x` by the
-closed-form / Riccati route of the resolved class, then **certifies** the closed
-loop by an exact call to `mvst_stability`. The design is only accepted when
-`res.check.stable` is true. Routing by class mirrors the book:
+The method `S.stabilize` computes a state-feedback gain and tests
+the stability of the closed-loop system. Check `res.check.stable`.
+The method uses the following routines.
 
 - `ct`: a single stochastic algebraic Riccati (`mvst_care_ct`);
 - `mjls`: the coupled continuous-time MJLS Riccati (`mvst_solve_infinite`);
@@ -115,7 +147,7 @@ loop by an exact call to `mvst_stability`. The design is only accepted when
   dwell-time);
 - `sampled`: the periodic sampled-data impulsive Riccati
   (`mvst_igre_periodic_sd`);
-- `poisson`: the GBM + Poissonian-jump algebraic Riccati (`mvst_care_ct_poisson`).
+- `poisson`: the Riccati equation with Poisson state resets (`mvst_care_ct`).
 
 ### Continuous-time with multiplicative noise
 
@@ -168,31 +200,24 @@ fprintf('closed-loop stable=%d\n', r.check.stable);
 closed-loop stable=1
 ```
 
-For impulsive systems the SOS program uses the specified scheduled
-and spontaneous jumps. The result includes the feasibility flag `res.feas`.
-
 ## Case study: the mean-square stabilizability limit
 
-This end-to-end study designs a feedback for a family of increasingly noisy
-plants, certifies each closed loop, and locates the noise level beyond which no
-gain can stabilize the mean square. It illustrates the point made above: state-
-and input-multiplicative noise scale with the design, so a deterministically
-controllable plant can lose mean-square stabilizability.
+Consider the system
 
-Take the unstable double-integrator-like plant
+$$
+\begin{aligned}
+\mathrm{d}x_1&=x_2\mathrm{d}t,\\
+\mathrm{d}x_2&=(x_1+0.5x_2+u)\mathrm{d}t+\sigma(x_1+u)\mathrm{d}W_1.
+\end{aligned}
+$$
 
-$$A=\begin{bmatrix}0&1\\1&0.5\end{bmatrix},\qquad B=\begin{bmatrix}0\\1\end{bmatrix},$$
-
-with open-loop eigenvalues $\{1.2808,-0.7808\}$ (deterministically controllable),
-and attach a common noise level $\sigma$ to both a state channel and the input
-channel, $A_c=\sigma\begin{bmatrix}0&0\\1&0\end{bmatrix}$ and $B_c=\sigma\begin{bmatrix}0\\1\end{bmatrix}$. We sweep $\sigma$,
-solve the I-GRE each time, and read the certified closed-loop second-moment
-margin.
+The deterministic pair is controllable. We first compute the
+stabilizing gains for four values of the noise intensity.
 
 ```matlab
 Abase = [0 1; 1 0.5];  B = [0;1];
 fprintf('open-loop deterministic eig: %s\n', mat2str(round(eig(Abase),4)'));
-for sigma = [0.0 0.3 0.6 0.9 1.2 1.5 1.8]
+for sigma = [0.0 0.3 0.6 0.9]
     S = mvst.System.ct(Abase, B, 'Q', eye(2), 'R', 1, ...
                        'Ac', sigma*[0 0;1 0], 'Bc', sigma*[0;1]);
     r = S.stabilize();
@@ -206,28 +231,50 @@ open-loop deterministic eig: [-0.7808 1.2808]
   sigma=0.30  K=[-2.228 -2.729]  cl-margin=-1.5483  stable=1
   sigma=0.60  K=[-1.716 -2.066]  cl-margin=-0.7905  stable=1
   sigma=0.90  K=[-1.126 -1.225]  cl-margin=-0.0985  stable=1
-  sigma=1.20  K=[-1.000 -0.694]  cl-margin=+0.3056  stable=0
-  sigma=1.50  K=[-1.000 -0.444]  cl-margin=+0.5556  stable=0
-  sigma=1.80  K=[-1.000 -0.309]  cl-margin=+0.6914  stable=0
 ```
 
-Interpretation of the sweep: for $\sigma\le0.9$ the I-GRE has a stabilizing solution and
-the certified second-moment margin is negative (mean-square stable), but the
-margin degrades toward zero as the noise grows, and the gain magnitude shrinks
-because pushing harder would only inject more multiplicative noise. Between
-$\sigma=0.9$ (margin $-0.0985$) and $\sigma=1.2$ (margin $+0.3056$) the closed
-loop crosses into mean-square instability: the control weight
-$R+\sum_l B_l^{\top}P B_l$ can no longer be balanced against the state term
-enlarged by the noise, the Riccati residual blows up (the solver warns that the residual
-exceeds tolerance), and the returned gain no longer certifies. The plant is
-**deterministically controllable at every $\sigma$** yet loses **mean-square
-stabilizability** past $\sigma\approx1$. This threshold is invisible to a
-deterministic design and is exactly what the matrix-valued (second-moment)
-formulation captures.
+The spectral abscissa of the second-moment generator is negative
+in all four cases.
+
+In fact, the system is exponentially mean-square stabilizable if and
+only if $|\sigma|<1$. To prove necessity, let $v=x_1+u$. For nonzero
+$\sigma$, Itô's formula yields
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\mathbb{E}[x_2^2]
+=(1-\sigma^{-2})\mathbb{E}[x_2^2]
++\sigma^2\mathbb{E}[(v+\sigma^{-2}x_2)^2].
+$$
+
+For $|\sigma|\geq1$ the second moment of $x_2$ is nondecreasing for
+every feedback. Hence, it cannot converge to zero for a nonzero
+initial value of $x_2$.
+
+Conversely, assume that $|\sigma|<1$ and choose
+
+$$
+a=\frac{1-\sigma^2}{4},\quad u=-(1+a)x_1-x_2.
+$$
+
+For the positive definite quadratic function
+
+$$
+V(x)=(x_2+a x_1)^2+a(1/2+3a)x_1^2,
+$$
+
+we obtain
+
+$$
+\frac{\mathrm{d}}{\mathrm{d}t}\mathbb{E}[V(x)]
+=-(2-\sigma^2)a^2\mathbb{E}[x_1^2]-2a\mathbb{E}[x_2^2].
+$$
+
+This proves exponential mean-square stability of the closed-loop system.
 
 ## SOS synthesis: `mvst_stabz_sos`
 
-`mvst_stabz_sos` searches (SOSTOOLS + SeDuMi) for a stabilizing gain by the
+For impulsive systems, the SOS program accounts for the specified
+scheduled and spontaneous jumps. `mvst_stabz_sos` searches (SOSTOOLS + SeDuMi) for a stabilizing gain by the
 bounded-real change of variables of the mathematical setting, covering every
 dwell-time type of the chapter (`'arbitrary'`, `'discrete'`, `'periodic'`,
 `'minimum'`, `'range'`). It returns `res.feas`, `res.slack`, `res.Kfun` (a

@@ -138,8 +138,6 @@ functions; `Contents.m` (`help` on the toolbox folder) lists all of them.
   for one release as `opts.engine = 'yalmip'` and fails with `mvst:opts:yalmipMissing` when
   YALMIP is not installed. Install it yourself (https://yalmip.github.io/); `mvst_setup`
   and `mvst.solvercheck` detect an installation already on the path and report it as optional.
-- **Control System Toolbox**: not required (the Lyapunov solves in `mvst_perf` and
-  `mvst_kyp` use base MATLAB: `sylvester` and a Kronecker solve).
 - **sosnosdp** (optional): required for `mvst.Options('solver','nosdp')`, which
   solves the SOS programs (the `mvst_*_sos` engines, `mvst_stabz_sd_range`, `mvst_kyp`,
   `mvst_isp_margin_ct`, `mvst_stab_delay`, `mvst_pos_ms`, and the timer-varying and decay-rate
@@ -159,11 +157,23 @@ functions; `Contents.m` (`help` on the toolbox folder) lists all of them.
   `uncertified_*`) is returned by the synthesis engines with `info.certified = false` and a
   warning (`mvst:uncertified`); the classical backends treat such a solve as failed.
 
+The Lyapunov equations in `mvst_perf` and `mvst_kyp` use base MATLAB
+(`sylvester` or a Kronecker solve).
+
+The following examples require additional MATLAB toolboxes.
+
+- Control System Toolbox supplies `place` for `ex_stab_sd_sos`,
+  `ex_stab_rates_combined` and `ex_stabz_sd_sos`. The example
+  `ex_high_lift` uses `dlyap` and `ex_high_transient` uses both
+  `lyap` and `dlyap`.
+- Statistics and Machine Learning Toolbox supplies `poissrnd` for
+  `ex_stabz_levy`.
+- Optimization Toolbox supplies `linprog` for `ex_cones_invariance`.
+
 ### Bundled third-party solvers
 
 SOSTOOLS, SeDuMi, SDPT3, and sosnosdp are shipped in `thirdparty/`,
-each as an unmodified snapshot of the upstream release in its own subfolder
-`thirdparty/<solver>/`, together with its own license file. `mvst_setup` adds
+each in its own subfolder `thirdparty/<solver>/`, together with its own license file. `mvst_setup` adds
 the available components to the path. To use a newer version
 or your own installation, replace or delete the subfolder: `mvst_setup` and
 `mvst.solvercheck` discover what is available. The component list, versions,

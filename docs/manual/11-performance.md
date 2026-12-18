@@ -176,7 +176,7 @@ r = mvst_perf(s,'p2p',struct('dwell','min','Tmin',1,'deg',4));
 fprintf('p2p = %.4f (lower bound field gammaLB)\n',r.gamma);
 ```
 ```
-p2p = 2.1523 (lower bound field gammaLB)
+p2p = 2.1503 (lower bound field gammaLB)
 ```
 
 `res.gamma` is the certified value (an upper bound for `p2p`, with the DC-gain
