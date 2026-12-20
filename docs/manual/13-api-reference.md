@@ -236,16 +236,20 @@ Use the error identifier to identify the function family and the cause of an err
 | `mvst:System:` | the `mvst.System` factories | dimension mismatch, bad generator |
 | `mvst:opts:` / `mvst:mode:` | option and model builders | missing / malformed field |
 | `mvst:pos:` | the positive-systems LP family | missing data, bad class/norm, no Optimization Toolbox |
-| `mvst:perf:` | `mvst_perf` | unsupported class-measure pair, missing I/O |
+| `mvst:perf:` | `mvst_perf` | unsupported data, missing I/O, solver failure |
 | `mvst:stability:` / `mvst:stabilize:` | stability / stabilization | bad class, coupling, dwell-time data |
 | `mvst:l2gain:` / `mvst:game_gamma:` | gain / game routers | missing per-class data |
 | `mvst:steer:` | steering | bad target, horizon, or class |
 | `mvst:tests:` | `run_all_tests` | a test truly failed (skips are not failures) |
 
-Two identifiers are worth knowing specifically:
-`mvst:pos:noOptimToolbox` (the positive-systems LPs need `linprog`) and
-`mvst:perf:unsupported` (a performance measure the book does not characterize for
-that class; the message names the nearest supported pair).
+The positive-system LPs require `linprog` (`mvst:pos:noOptimToolbox`).
+For the performance measures, `mvst:perf:unsupported` indicates
+unsupported data or a class outside the scope of the calculation.
+The error `mvst:perf:jumpInput` indicates an unsupported jump input
+or jump feedthrough. For a dwell-time tube or budget,
+`mvst:perf:infeasible` reports solver infeasibility and
+`mvst:perf:numerical` indicates a numerical failure or an inequality
+that could not be verified. Neither error proves that the gain is infinite.
 
 ## Troubleshooting
 
@@ -270,9 +274,10 @@ is on the feasible side of its threshold. The dwell-time routines expose
 **Tolerance knobs.** The copositive LPs take `opts.margin` (the strict-inequality
 slack) and `opts.pmin` (the lower bound normalizing the positive certificate);
 `mvst_pos_stabilize` takes `opts.eps` (the copositive decrease margin, raise it
-for a faster closed-loop decay). The Gramian engines take ODE
-tolerances (`opts.reltol`, `opts.abstol`) and quadrature counts (`opts.npts`,
-`opts.profpts`).
+for a faster closed-loop decay). For periodic Gramians, `opts.npts` sets the initial
+grid used to bound the peaks. The field `opts.profpts` sets the
+resolution of the plot over each period. The power integral is
+computed by matrix exponentiation.
 
 **An `mvst.System` call errors on construction.** The factories validate
 dimensions eagerly and raise `mvst:System:dim` (or `:generator`) with the

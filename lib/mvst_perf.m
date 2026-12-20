@@ -20,32 +20,33 @@ function res = mvst_perf(sys, arg2, opts)
 %
 %    'l2'        hybrid mean-square L2 x l2-gain (H-infinity type), the
 %                worst-case energy amplification of Chapter "Dissipativity"
-%                (def:diss:msgain).  Delegates verbatim to MVST_L2GAIN, so it
+%                (def:diss:msgain).  Delegates to MVST_L2GAIN, so it
 %                inherits every class of that router.
 %    'tracegain' hybrid trace gain of def:perf:gains / th:perf:tracegain:
 %                the SQUARE of the hybrid L2 x l2-gain.  Computed as
 %                MVST_L2GAIN(...)^2 (same class coverage as 'l2').
 %    'e2p'       hybrid energy-to-peak (generalized H2) gain, the induced
-%                L2 x l2 -> Linf x linf gain of def:perf:e2p.  Exactly
-%                sqrt( sup_t lmax( C Pi(t) C' ) ) on the controllability
-%                Gramian (th:perf:e2p:seq, fixed sequence; th:perf:e2p:periodic,
-%                constant dwell-time).
-%    'peak'      hybrid peak gain of def:perf:gains / th:perf:peakgain: the
-%                least gamma with H(t,E* Xibar E) <= gamma I on the
-%                reachability envelope Xibar, which coincides with the
-%                controllability Gramian Pi.  Equal to sup_t lmax( C Pi(t) C' )
-%                (= the SQUARE of the energy-to-peak value).
-%    'h2'        hybrid H2 cost of def:perf:h2 / th:perf:h2NS: the average
-%                output power sqrt( (1/Tbar) int_0^Tbar tr( C Pi(tau) C' ) ).
-%                Reduces to the classical H2 norm in the jump-free case
-%                (prop:perf:h2classic); periodic form th:perf:h2:periodic.
+%                L2 x l2 -> Linf x linf gain of the deterministic system.
+%                Its square is the hybrid peak gain below.
+%    'peak'      largest output eigenvalue at unit disturbance intensity.
+%    'h2'        hybrid H2 cost, the square root of the average output power.
+%
+%  For a fixed period Tbar, let S(tau) = C Pi(tau) C' on the flow and
+%  Sd = Cd Pi(Tbar-) Cd' at the jump, with Pi the periodic controllability
+%  Gramian. The jump output is evaluated BEFORE the reset x+ = J x-.
+%       peak = max(sup_tau lambda_max(S(tau)), lambda_max(Sd))
+%       H2^2 = (int_0^Tbar trace(S(tau)) dtau + trace(Sd)) / Tbar
+%  Supply the optional jump output matrix as SYS.Cd or OPTS.Cd (.CJ is
+%  also accepted). Omit it for flow output only. These measures use
+%  real matrices with no jump disturbance or direct feedthrough.
+%
 %    'p2p'       deterministic peak-to-peak (star-norm, induced
 %                Linf x linf -> Linf x linf) of Section sec:perf:ptpstar /
 %                th:perf:ptp:seq / th:perf:ptp:dwell.  The decay-rate-certified
-%                invariant-set LMIs, minimized over (P,gamma^2) for fixed
-%                (lambda,nu) and BISECTED over (lambda,nu) (backend
-%                MVST_PERF_DWELL).  Carries the DC-gain lower bound companion
-%                res.gammaLB = ||C A^{-1} Bw||_2 (prop:perf:ptplower).
+%                invariant-set LMIs are solved on a grid of (lambda,nu)
+%                with local refinement in lambda (MVST_PERF_DWELL).
+%                The DC lower bound for a stable jump-free
+%                system is ||C A^{-1} Bw||_2 (prop:perf:ptplower).
 %    'peakfull'  amplitude-bounded peak, full-block dual certificate of
 %                prop:perf:peakgainfull: the same (lambda,nu) LMIs with a linear
 %                output term (backend MVST_PERF_DWELL).
@@ -54,35 +55,29 @@ function res = mvst_perf(sys, arg2, opts)
 %   selects the timer-dependent supersolution tube / budget
 %   certificates (prop:perf:peakgaindwell, th:perf:e2p:MDT/RDT,
 %   th:perf:h2:MDT/RDT, prop:perf:ptpint:dwell), solved by the SOS-timer backend
-%   MVST_PERF_DWELL; OPTS.dwell absent (or 'constant') keeps the exact steady /
+%   MVST_PERF_DWELL; OPTS.dwell absent (or 'constant') uses the steady /
 %   periodic Gramian calculation.
+%   The Gramian and dwell-time calculations require a single deterministic
+%   mode. Nonzero .Ac, .Dwc, .Dw, .F, .Bd and .DJ are unsupported.
 %
-%  CLASS COVERAGE (which class-measure pairs the book states conditions for
-%  and this dispatcher computes; every other pair raises
-%  'mvst:perf:unsupported' naming the nearest supported pair):
+%  CLASS COVERAGE. For l2 and tracegain the impulsive/sd entry is the
+%  sampled-output problem of MVST_L2GAIN with no state reset. For the
+%  other measures the jump output, if present, is evaluated before J.
 %
-%      measure   | ct  mjls  switched  impulsive/sd  MDT/RDT dwell
+%      measure   | ct  mjls  switched  impulsive/sd  MDT/RDT
 %      ----------+---------------------------------------------------------
 %      l2        |  S   S      S          S           (MVST_L2GAIN)
 %      tracegain |  S   S      S          S           (= l2^2)
 %      e2p       |  S   -      -          S            S  (Gramian; SOS tube)
 %      peak      |  S   -      -          S            S  (Gramian; SOS tube)
 %      h2        |  S   -      -          S            S  (Gramian; SOS budget)
-%      p2p       |  S   -      -          S            S  ((lambda,nu) LMI + LB)
+%      p2p       |  S   -      -          S            S  ((lambda,nu) LMI)
 %      peakfull  |  S   -      -          S            S  (full-block (lambda,nu))
 %
-%  ('S' under the MDT/RDT column marks the timer-dependent minimum/range
-%  dwell-time tube (peak/e2p), budget (h2), or invariant-set (p2p/peakfull)
-%  certificate, backend MVST_PERF_DWELL; the multi-mode (mjls, switched) and
-%  stochastic (poisson) covariance measures remain unsupported for the Gramian
-%  measures, routing to 'l2'/'tracegain' via MVST_L2GAIN.)
-%
-%  The Gramian measures ('e2p','peak','h2') are book-characterized for the
-%  time-dependent / continuous-time system (ct) and its constant dwell-time
-%  impulsive/sampled instance; the multi-mode (mjls, switched) and stochastic
-%  (poisson) covariance measures, and the minimum/range dwell-time tube
-%  certificates (th:perf:e2p:MDT/RDT, th:perf:h2:MDT/RDT), are SDP/DLMI
-%  problems not provided by the exact engines and are reported unsupported.
+%  The last column concerns minimum and range dwell-time. For p2p the
+%  timer-dependent refinement is optional. Peakfull uses constant storage.
+%  The static lower bound for p2p and its square for peakfull are returned
+%  in gammaLB only for the stable jump-free continuous-time case.
 %
 %  RES (uniform):
 %    .gamma    the measure value (l2: gain; tracegain: gain^2; e2p: gain;
@@ -104,10 +99,10 @@ function res = mvst_perf(sys, arg2, opts)
 %  on the peak eigenvalue and peak trace, respectively, including the
 %  interpolation error between samples. As with the Lyapunov equation,
 %  these bounds do not account for floating-point errors. The fields
-%  .e2psqLower and .p2psqLower give the largest sampled values after
-%  refinement. If .peakConverged is false, the relative gap exceeds 1e-8
-%  for at least one of the bounds. The original plotting samples are
-%  returned in .tau, .power and .lambda.
+%  .e2psqLower and .p2psqLower include both the sampled flow values and
+%  the pre-jump output. If .peakConverged is false, the relative gap
+%  exceeds 1e-8 for at least one of the bounds. The plotting samples
+%  .tau, .power and .lambda describe the flow alone.
 %
 %  ------------------------------------------------------------------------
 %  (2) LEGACY GRAMIAN BATCH (backward compatible):
@@ -130,7 +125,8 @@ function res = mvst_perf(sys, arg2, opts)
 %  DETERMINISTIC peak-to-peak (star-norm) is not (see the 'p2p' note above).
 %
 %  SYS fields (legacy):  .A (or .A0), .J (default I), .Tbar (required).
-%  OUT fields (legacy):  .Bw (required), .C (required).
+%  OUT fields (legacy):  .Bw (required), .C (required). For a nonzero
+%                        jump output use the named measures above.
 %  OPTS fields (legacy): .npts (200), .nprofper (1), .profpts (120), .mc
 %                        (false; logical or struct with .seed/.dt/.ncyc/.nreal).
 %  RES fields (legacy):  .H2 .energy2peak .peak2peak .H2sq .e2psq .p2psq
@@ -156,6 +152,11 @@ end
 %  NEW DISPATCHER
 % =========================================================================
 function res = perf_dispatch(sys, measure, opts)
+% Check the mode count before rich() combines the per-mode outputs.
+if isa(sys,'mvst.System') && sys.M > 1 && ...
+        any(strcmp(measure,{'e2p','peak','h2','p2p','peakfull'}))
+    mvst_perf_inputs(sys,opts);
+end
 sys = normalize_sys(sys);
 
 switch measure
@@ -163,10 +164,7 @@ switch measure
         res = perf_induced(sys, measure, opts);
 
     case {'e2p', 'peak', 'h2'}
-        % Genuinely timer-dependent dwell families (minimum / range) route to the
-        % SOS-timer tube / budget backends (prop:perf:peakgaindwell,
-        % th:perf:e2p:MDT/RDT, th:perf:h2:MDT/RDT); the constant-dwell / ct
-        % instances stay on the exact Gramian engine.
+        % Use the SOS conditions for minimum and range dwell-times.
         dwl = lower(mvst_getf(opts,'dwell',''));
         if any(strcmp(dwl, {'min','range'}))
             res = mvst_perf_dwell(sys, measure, opts);
@@ -218,12 +216,12 @@ end
 % -------------------------------------------------------------------------
 function res = perf_gramian_measure(sys, measure, opts)
 cls = resolve_gramian_class(sys, opts, measure);
+mvst_perf_inputs(sys,opts);
 
 A  = mvst_getf(sys, 'A', mvst_getf(sys, 'A0', []));
 if isempty(A)
     error('mvst:perf:A', 'SYS must carry a drift .A (or .A0).');
 end
-A  = A(:,:,1);
 n  = size(A, 1);
 Bw = mvst_getf(sys, 'Bw', []);
 C  = mvst_getf(sys, 'C',  []);
@@ -232,10 +230,14 @@ if isempty(Bw) || isempty(C)
         'The Gramian measure ''%s'' needs the disturbance .Bw and output .C.', ...
         measure);
 end
-C  = C(:,:,1);
+Cd = jump_output(n,sys,opts);
 
 switch cls
     case 'ct'
+        if any(Cd(:) ~= 0)
+            error('mvst:perf:unsupported', ...
+                'A nonzero jump output requires a periodic system with .Tbar.');
+        end
         % Jump-free steady Gramian: He(A Pi) + Bw Bw' = 0 (prop:perf:h2classic).
         if max(real(eig(A))) >= 0
             error('mvst:perf:unstable', ...
@@ -256,7 +258,7 @@ switch cls
                 'The impulsive Gramian measure needs the period .Tbar.');
         end
         J = mvst_getf(sys, 'J', mvst_getf(opts, 'J', eye(n)));
-        g = gramian_core(A, J, Tbar, Bw, C, opts);
+        g = gramian_core(A, J, Tbar, Bw, C, opts, Cd);
         H2sq = g.H2sq;  e2psq = g.e2psq;  p2psq = g.p2psq;
         extra = struct('Pi', g.Pi, 'Pifun', g.Pifun, 'tau', g.tau, ...
                        'power', g.power, 'lambda', g.lambda, ...
@@ -280,10 +282,30 @@ fn = fieldnames(extra);
 for k = 1:numel(fn); res.(fn{k}) = extra.(fn{k}); end
 end
 
+function Cd = jump_output(n,varargin)
+% Accept the standard .CJ field as well as the timer solver's .Cd.
+Cd = [];
+for k = 1:numel(varargin)
+    for field = {'Cd','CJ','perfCd'}
+        C = mvst_getf(varargin{k},field{1},[]);
+        if isempty(C); continue; end
+        if ~isnumeric(C) || ~ismatrix(C) || ~isreal(C) || ...
+                size(C,2) ~= n || any(~isfinite(C(:)))
+            error('mvst:perf:unsupported', ...
+                'The jump output .Cd or .CJ must be a finite real matrix with %d columns.',n);
+        end
+        if ~isempty(Cd) && ~isequal(Cd,C)
+            error('mvst:perf:unsupported','Conflicting jump outputs in .Cd or .CJ.');
+        end
+        Cd = double(C);
+    end
+end
+end
+
 % -------------------------------------------------------------------------
 %  Class resolution for the Gramian measures.  Only 'ct' and 'impulsive' are
 %  book-characterized (th:perf:e2p:*, th:perf:h2:*).  Everything else routes
-%  to 'mvst:perf:unsupported' naming the nearest supported pair.
+%  to the unsupported-class diagnostic.
 % -------------------------------------------------------------------------
 function cls = resolve_gramian_class(sys, opts, measure)
 if isfield(opts, 'class') && ~isempty(opts.class)
@@ -327,9 +349,16 @@ end
 %  LEGACY BATCH INTERFACE (returns all measures + optional Monte-Carlo)
 % =========================================================================
 function res = perf_gramian_batch(sys, out, opts)
+mvst_perf_inputs(sys,opts);
+mvst_perf_inputs(out,[]);
 A  = mvst_getf(sys,'A', mvst_getf(sys,'A0',[]));
 if isempty(A); error('mvst:perf:A','SYS must carry .A (or .A0).'); end
 n  = size(A,1);
+Cd = jump_output(n,sys,out,opts);
+if any(Cd(:) ~= 0)
+    error('mvst:perf:unsupported', ...
+        'For a nonzero jump output use the named peak, e2p or h2 measure.');
+end
 J  = mvst_getf(sys,'J', eye(n));
 Tbar = mvst_getf(sys,'Tbar',[]);
 if isempty(Tbar); error('mvst:perf:Tbar','SYS.Tbar (period) is required.'); end
@@ -339,7 +368,7 @@ if isempty(Bw) || isempty(C)
     error('mvst:perf:io','OUT must carry .Bw and .C.');
 end
 
-g = gramian_core(A, J, Tbar, Bw, C, opts);
+g = gramian_core(A, J, Tbar, Bw, C, opts, []);
 
 res = struct();
 res.H2          = sqrt(g.H2sq);
@@ -371,7 +400,7 @@ end
 % =========================================================================
 %  PERIODIC GRAMIAN
 % =========================================================================
-function g = gramian_core(A, J, Tbar, Bw, C, opts)
+function g = gramian_core(A, J, Tbar, Bw, C, opts, Cd)
 npts     = mvst_getf(opts,'npts',200);
 nprofper = mvst_getf(opts,'nprofper',1);
 profpts  = mvst_getf(opts,'profpts',120);
@@ -400,6 +429,15 @@ Wc = (Wc+Wc.')/2;
 Pi0 = dlyap_kron(M,J*Wc*J.');
 y0 = [Pi0(:);1];
 g.H2sq = F(end,1:end-1)*y0/Tbar;
+jump = [];
+if any(Cd(:) ~= 0)
+    % The first n^2 rows propagate Pi(0+) to Pi(Tbar-) before applying J.
+    jump = output_values(Cd,F(1:n*n,1:end-1)*y0);
+    if any(jump < 0)
+        error('mvst:perf:power','The jump output power must be nonnegative.');
+    end
+    g.H2sq = g.H2sq + jump(2)/Tbar;
+end
 if ~isfinite(g.H2sq) || g.H2sq < 0
     error('mvst:perf:power','The calculated mean power must be finite and nonnegative.');
 end
@@ -413,7 +451,7 @@ Y = period_samples(D,y0,h,npts);
 values = output_values(C,Y);
 g.lambda = values(1,:);
 g.power = values(2,:);
-[lo,hi,g.peakConverged] = peak_bounds(A,C,D,h,Y,values);
+[lo,hi,g.peakConverged] = peak_bounds(A,C,D,h,Y,values,jump);
 g.e2psq = hi(1); g.e2psqLower = lo(1);
 g.p2psq = hi(2); g.p2psqLower = lo(2);
 
@@ -449,7 +487,7 @@ if any(~isfinite(V(:)))
 end
 end
 
-function [lo,hi,done] = peak_bounds(A,C,D,h,Y,V)
+function [lo,hi,done] = peak_bounds(A,C,D,h,Y,V,jump)
 % On [t,t+h], Pi''(t+s) = exp(A*s)*Pi''(t)*exp(A.'*s). Hence
 %   ||Pi''(t+s)||_2 <= exp(2*mu*h)*||Pi''(t)||_F,
 % where mu is the nonnegative part of the logarithmic norm of A.
@@ -458,7 +496,7 @@ function [lo,hi,done] = peak_bounds(A,C,D,h,Y,V)
 % for the trace. Convexity bounds the interpolant by its endpoint maxima.
 mu = max(0,max(eig((A+A.')/2)));
 scale = [norm(C,2)^2; norm(C,'fro')^2];
-lo = max(V,[],2);
+lo = max([V jump],[],2);
 frozen = lo;
 left = V(:,1:end-1); right = V(:,2:end);
 Y = Y(:,1:end-1);
@@ -507,7 +545,7 @@ if isa(sys, 'mvst.System')
     elseif iscell(t);                      m1 = t{1};
     else;                                  m1 = t;
     end
-    for f = {'A','A0','Bw','C','Dw','J','Tbar','Td'}
+    for f = {'A','A0','Bw','C','Dw','J','Tbar','Td','Cd','CJ','F','perfF','Bd','DJ'}
         if isstruct(m1) && isfield(m1, f{1}) && ~isfield(r, f{1})
             r.(f{1}) = m1.(f{1});
         end

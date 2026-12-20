@@ -477,7 +477,17 @@ classdef System
             %       DIFFERING per-mode .Bw/.C/.Dw raise 'mvst:System:permodeIO'
             %       (per-mode disturbance / output data is not supported).
             if obj.M == 1
-                r = mvst_torich(obj.modes{1});      % flat, lossless single mode
+                md = obj.modes{1};
+                r = mvst_torich(md);
+                % Keep the jump output and period on an explicit round trip.
+                for name = {'Cd','Tbar','perfF','perfCd'}
+                    if isfield(md,name{1}), r.(name{1}) = md.(name{1}); end
+                end
+                if isfield(md,'F') && any(md.F(:)), r.perfF = md.F; end
+                if isfield(r,'perfCd')
+                    r.Cd = r.perfCd;
+                    r = rmfield(r,'perfCd');
+                end
             else
                 r = mvst_torich(obj.thin());        % mode-indexed system
                 r = obj.reattachShared(r);          % + shared I/O / Poisson data
@@ -735,7 +745,12 @@ classdef System
                 opts    = struct()      % struct or mvst.Options
             end
             opts = mvst.System.normOpts(opts);
-            res = mvst_perf(obj.solverStruct(), measure, opts);
+            % These measures need the jump output of the original mode.
+            if any(strcmpi(measure,{'peak','e2p','h2','p2p','peakfull'}))
+                res = mvst_perf(obj,measure,opts);
+            else
+                res = mvst_perf(obj.solverStruct(),measure,opts);
+            end
         end
 
         function res = hinfnorm(obj, opts)
@@ -1237,12 +1252,18 @@ classdef System
                 args = [args, {'Bc', mvst.System.slice4(sys.Bc, i)}];
             end
             md = mvst_mode(A, B, zeros(n), eye(m), args{:});
+            % Keep the performance fields separate from the input data
+            % for positive systems when converting a rich struct.
+            if isfield(sys,'Cd') && ~isempty(sys.Cd), md.perfCd = sys.Cd; end
             % copy jump / reset / dissipativity passthrough (mode-shared)
-            for f = {'J','BJ','Jf','lamf','BJf','Bw','Dwc','C','Dw','Bdf','Bd','CJ','DJ','Tbar','Td'}
+            for f = {'J','BJ','Jf','lamf','BJf','Bw','Dwc','C','Dw','Bdf','Bd','CJ','DJ','perfF','Tbar','Td'}
                 if isfield(sys, f{1}) && ~isempty(sys.(f{1}))
                     md.(f{1}) = sys.(f{1});
                 end
             end
+            % A nonzero jump input must remain detectable if F was
+            % supplied after converting an earlier model.
+            if isfield(sys,'F') && any(sys.F(:)), md.perfF = sys.F; end
         end
 
         function X = slice4(X, i)

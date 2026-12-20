@@ -2,12 +2,16 @@ function ex_perf_catalog()
 %EX_PERF_CATALOG  Performance catalog of ONE impulsive system under several
 %   dwell-time regimes (Chapter "Further Performance Measures", Ch. 11).
 %
-%   System (the expansive-reset instance of Section sec:perf:ex:dwell, tied to
-%   the minimum dwell-time optimal-control example sec:OC:ex:dwell):
+%   Section sec:perf:ex:dwell uses the drift and reset matrices of the
+%   minimum dwell-time example in Section sec:OC:ex:dwell, omitting its
+%   multiplicative noise and control inputs.
 %     flow  dx = (A x + Bw w) dt,  z = C x,   A = [-1 1; -1 -1], Bw = [0; 1],
 %           C = [1 0];
 %     jump  x+ = J x,  J = 1.2 I_2 (expansive), no jump disturbance, no jump
 %           output.
+%   The H2 and peak calculations and the energy-to-peak Gramian use the
+%   additive diffusion Bw dW. The trace and deterministic peak-to-peak
+%   calculations use the deterministic lift.
 %   Monodromy operator eq:perf:monodromy under constant dwell-time T_p:
 %     M(S) = e^{A T_p} J S J' e^{A' T_p},  rho(M) = 1.44 e^{-2 T_p},
 %   critical dwell-time T* = ln 1.2 (rho(M) = 1).
@@ -22,14 +26,10 @@ function ex_perf_catalog()
 %     gamma_peak      th:perf:peakgain(b), eq:perf:pkleast:
 %                     gamma_peak = sup_tau C Pi_infty(tau) C'  (= gamma_e2p^2)
 %     gamma_trace     th:perf:tracegain(b) with prop:perf:tracel2(a):
-%                     gamma_trace = (mean-square L2 x l2 gain)^2, computed as
-%                     the least level for which the periodic bounded-real
-%                     I-D-GRE (Ch08 th:diss:periodic, the converse used in the
-%                     necessity proof of th:perf:tracegain) has a bounded
-%                     positive semidefinite periodic solution; exact
-%                     Hamiltonian-monodromy test (local TRACEGAIN_PERIODIC),
-%                     cross-checked at T_p = 1.2 by the timer LMI
-%                     eq:perf:tgconst solved by SOS.
+%                     gamma_trace = (mean-square L2 x l2 gain)^2. Estimate
+%                     the gain by bisection using the periodic bounded-real
+%                     Riccati equation (local TRACEGAIN_PERIODIC). Compare
+%                     with the sufficient timer LMI eq:perf:tgconst at T_p = 1.2.
 %     gamma_pp        prop:perf:ptpexact(b) along the constant dwell-time
 %                     sequence (a fixed sequence): sup_t of the L1 norm of the
 %                     hybrid kernel g(t,s) = C Phi(t,s) Bw (local
@@ -44,16 +44,15 @@ function ex_perf_catalog()
 %     H2 bound        eq:perf:h2MDT + eq:perf:h2MDTbudget of th:perf:h2:MDT
 %                     (budget integral by Gauss-Legendre quadrature, exact for
 %                     the polynomial certificate)
-%     (the deterministic peak-to-peak gain under a minimum dwell-time,
-%     th:perf:ptp:dwell(b), is characterized but not computed here.)
+%     We omit the deterministic peak-to-peak bound of th:perf:ptp:dwell(b).
 %   (c) CONTINUOUS-TIME slice (no jumps):
 %     DC lower bound  prop:perf:ptplower, |C A^{-1} Bw|
 %     gamma_pp        prop:perf:ptpexact(b): int_0^inf e^{-s}|sin s| ds
 %                     = (1/2) coth(pi/2)
-%     certified level th:perf:ptp:seq, (lambda,nu) invariant-set LMIs
+%     numerical level th:perf:ptp:seq, (lambda,nu) invariant-set LMIs
 %                     (MVST_PERF 'p2p')
-%     and the jump-free H2, e2p, peak, trace values (the T_p -> infinity
-%     limits, used as a check).
+%     and the H2, e2p, peak and trace values obtained by removing the jumps.
+%     For large T_p the periodic system still has an expansive reset.
 %
 %   Outputs (under MVST_FIGDIR, default ./figures):
 %     figures/perf_catalog.pdf (constant dwell-time measures as lines over T_p,
@@ -70,11 +69,13 @@ function ex_perf_catalog()
 %   multiplied by 1.2 at the last jump); blow-up at T*; minimum dwell-time
 %   bounds above the constant dwell-time values for T_p >= T_min; trace gain
 %   by Riccati vs the timer LMI and vs the Riccati iteration from zero;
-%   peak-to-peak gain by kernel quadrature vs closed form vs sign-matched
-%   simulation; continuous-time two-sided bounds.
+%   peak-to-peak gain by kernel quadrature, integration using an
+%   antiderivative and sign-matched simulation; continuous-time bounds.
+%   Failed solves are reported and omitted. If a tabulated value is
+%   unavailable, the previous figure and data files are preserved.
 %
-%   Run from the repository root after MVST_SETUP:
-%     cd matlab; mvst_setup; cd ..; ex_perf_catalog
+%   From the folder containing mvst_setup.m, run
+%     mvst_setup('examples',true); ex_perf_catalog
 %
 %   See also EX_PERF, EX_PERF_DWELL, MVST_PERF, MVST_PERF_DWELL.
 
@@ -105,6 +106,9 @@ for i = 1:nT
     PPc(i) = ptp_periodic(A,Bw,C,J,Tp(i));
 end
 iref = find(abs(Tp - Tref) < 1e-12, 1);
+if ~valid_level(TRc(iref))
+    error('mvst:perf_catalog:missingData','The reference periodic trace estimate is unavailable.');
+end
 
 % reference values through the MVST_PERF dispatcher (as ex_perf.m) ---------
 sysRef = struct('A',A,'J',J,'Tbar',Tref,'Bw',Bw,'C',C);
@@ -131,15 +135,13 @@ PKm = nan(1,nM); E2Pm = nan(1,nM); TRm = nan(1,nM); H2m = nan(1,nM);
 okm = false(4,nM);
 s = struct('A',A,'Bw',Bw,'C',C,'J',J);
 for i = 1:nM
-    rp = mvst_perf(s,'peak',struct('dwell','min','Tmin',Tm(i),'deg',deg,'solver',solver));
-    re = mvst_perf(s,'e2p', struct('dwell','min','Tmin',Tm(i),'deg',deg,'solver',solver));
-    PKm(i) = rp.gamma; E2Pm(i) = re.gamma;
-    okm(1,i) = isfinite(PKm(i)) && PKm(i) > 0; okm(2,i) = isfinite(E2Pm(i)) && E2Pm(i) > 0;
+    opts = struct('dwell','min','Tmin',Tm(i),'deg',deg,'solver',solver);
+    [PKm(i), okm(1,i)] = checked_bound(@() mvst_perf(s,'peak',opts),'peak min',Tm(i),deg);
+    [E2Pm(i), okm(2,i)] = checked_bound(@() mvst_perf(s,'e2p',opts),'e2p min',Tm(i),deg);
     [TRm(i), okm(3,i)] = trace_sos(A,Bw,C,J,Tm(i),deg,'min',solver);
     [eta, okm(4,i)]   = h2_mdt_sos(A,Bw,C,J,Tm(i),deg,solver);
-    H2m(i) = sqrt(max(eta,0));
+    if okm(4,i); H2m(i) = sqrt(eta); end
 end
-PKm(~okm(1,:)) = NaN; E2Pm(~okm(2,:)) = NaN; TRm(~okm(3,:)) = NaN; H2m(~okm(4,:)) = NaN;
 ih = find(abs(Tm-0.5) < 1e-12, 1); i1 = find(abs(Tm-1) < 1e-12, 1);
 
 % ---- (c) continuous-time slice ---------------------------------------------
@@ -147,6 +149,9 @@ ct = struct('A',A,'Bw',Bw,'C',C);
 h2ct = mvst_perf(ct,'h2'); e2pct = mvst_perf(ct,'e2p'); pkct = mvst_perf(ct,'peak');
 trct = mvst_perf(ct,'tracegain');
 rp2p = mvst_perf(ct,'p2p',struct('solver',solver));
+if ~valid_level(rp2p.gamma)
+    error('mvst:perf_catalog:missingData','No usable jump-free peak-to-peak bound was obtained.');
+end
 gLB  = norm(C*(A\Bw), inf);                         % prop:perf:ptplower
 gStar = 0.5*coth(pi/2);                             % prop:perf:ptpexact(b), closed form
 tg = linspace(0,40,400001); starnum = trapz(tg, abs(exp(-tg).*sin(tg)));
@@ -165,7 +170,7 @@ fprintf('    J_H2 <= e2p (average <= sup): min(e2p - J_H2) = %.2e\n', min(E2Pc -
 fprintf(' V4 large-T_p values (constant regime) vs jump-free values. J_H2 (a period average)\n');
 fprintf('    tends to the jump-free value; the supremum measures keep the last expansive jump:\n');
 fprintf('    x(t_k^+) = 1.2 x(t_k^-) gives e2p -> 1.2 e2p_ct, peak -> 1.44 peak_ct, pp -> 1.2 pp_ct;\n');
-fprintf('    trace -> the gain of the system with a single jump (above trace_ct).\n');
+fprintf('    The periodic trace entries are numerical estimates at the indicated periods.\n');
 for TT = [10 20 40]
     gg = gram_measures(A,Bw,C,J,TT);
     fprintf('    Tp=%4.1f: J_H2 %.6f (ct %.6f), e2p %.6f (1.2*ct %.6f), peak %.6f (1.44*ct %.6f), trace %.6f (ct %.6f), pp %.6f (1.2*ct %.6f)\n', ...
@@ -181,7 +186,7 @@ for dT = [0.02 0.005 0.001]
 end
 fprintf(' V6 MDT tube relation peak = e2p^2: max |PKm - E2Pm.^2| = %.2e (rel %.2e)\n', ...
         max(abs(PKm - E2Pm.^2)), max(abs(PKm - E2Pm.^2)./PKm));
-% MDT bounds must dominate the constant dwell-time value at every T_p >= T_min
+% Compare the numerical bounds with the sampled periodic values.
 TpChk = unique([Tp, Tm, 4:1:40]);
 chk = zeros(4,nM);
 gcache = arrayfun(@(t) gram_measures(A,Bw,C,J,t), TpChk);
@@ -193,24 +198,24 @@ for i = 1:nM
     chk(3,i) = TRm(i)  - max(trcache(sel));
     chk(4,i) = H2m(i)  - max([gcache(sel).h2]);
 end
-fprintf(' V7 MDT bound minus sup of constant values over T_p >= T_min (must be >= 0):\n');
+fprintf(' V7 MDT bound minus largest sampled periodic value for T_p >= T_min:\n');
 fprintf('    peak %.2e, e2p %.2e, trace %.2e, H2 %.2e (minima over the T_min grid)\n', min(chk,[],2));
-fprintf('    feasible T_min points: peak %d/%d, e2p %d/%d, trace %d/%d, H2 %d/%d\n', ...
+fprintf('    T_min points with numerical results: peak %d/%d, e2p %d/%d, trace %d/%d, H2 %d/%d\n', ...
         sum(okm(1,:)),nM,sum(okm(2,:)),nM,sum(okm(3,:)),nM,sum(okm(4,:)),nM);
-% trace gain: exact Riccati vs the timer LMI of th:perf:tracegain(b)
+% Compare the Riccati estimate with the timer LMI of th:perf:tracegain(b).
 [trSos4, ok4] = trace_sos(A,Bw,C,J,Tref,4,'const',solver);
 [trSos6, ok6] = trace_sos(A,Bw,C,J,Tref,6,'const',solver);
-fprintf(' V8 trace gain at Tp=1.2: Riccati %.6f; LMI eq:perf:tgconst deg4 %.6f (ok=%d), deg6 %.6f (ok=%d)\n', ...
+fprintf(' V8 trace estimate at Tp=1.2: Riccati %.6f; LMI eq:perf:tgconst deg4 %.6f (ok=%d), deg6 %.6f (ok=%d)\n', ...
         TRc(iref), trSos4, ok4, trSos6, ok6);
 [okLo, okHi] = deal(ric_iter_bounded(A,Bw,C,J,Tref,0.999*sqrt(TRc(iref))), ...
                     ric_iter_bounded(A,Bw,C,J,Tref,1.001*sqrt(TRc(iref))));
-fprintf('    Riccati iteration from 0 over 20000 periods: bounded at 0.999*gamma: %d, at 1.001*gamma: %d\n', okLo, okHi);
-% deterministic peak-to-peak at Tp=1.2: kernel quadrature vs closed form vs sign-matched simulation
+fprintf('    Riccati iteration from 0, up to 20000 periods. Sampled checks passed at 0.999*gamma: %d, at 1.001*gamma: %d\n', okLo, okHi);
+% Deterministic peak-to-peak at Tp=1.2, using the antiderivative for comparison.
 [ppClosed, tauStar] = ptp_periodic_closed(Tref);
 ppSim = realized_ptp_periodic(A,Bw,C,J,Tref,tauStar);
-fprintf(' V9 gamma_pp(Tp=1.2): quadrature %.6f, closed form %.6f, sign-matched simulation %.6f\n', ...
+fprintf(' V9 gamma_pp(Tp=1.2): quadrature %.6f, antiderivative %.6f, sign-matched simulation %.6f\n', ...
         PPc(iref), ppClosed, ppSim);
-fprintf(' V10 CT slice: DC %.4f <= realized %.4f ~ star %.4f (numeric %.4f) <= certified %.4f\n', ...
+fprintf(' V10 CT slice: DC %.4f <= achieved %.4f ~ star %.4f (numeric %.4f) <= numerical bound %.4f\n', ...
         gLB, realizedCT, gStar, starnum, rp2p.gamma);
 fprintf('    CT: J_H2 %.4f, e2p %.4f, peak %.4f, trace %.4f\n', h2ct.gamma, e2pct.gamma, pkct.gamma, trct.gamma);
 
@@ -223,13 +228,15 @@ for i = 1:numel(Tcmp)
             cmp(i).h2, cmp(i).e2p, cmp(i).peak, cmp(i).trace, cmp(i).pp);
 end
 
+% Preserve the previous figure and macros if a tabulated value is missing.
+if ~all(okm(:,[ih i1]),'all') || ~all(isfinite([cmp.trace]))
+    error('mvst:perf_catalog:missingData', ...
+        'Some tabulated values are unavailable. See the solver diagnostics. No figure or data file was exported.');
+end
 % =============================== figure =====================================
 % Constant dwell-time measures: solid curves over T_p.  Minimum dwell-time
 % bounds: markers (no line) at the T_min grid points, one marker shape per
-% measure, same color as the measure.  Markers are used instead of dashed
-% lines because the peak, energy-to-peak, and trace bounds lie on the constant
-% dwell-time curves (they exceed the value at T_p = T_min by at most a few
-% 1e-4), and the H2 bound coincides with the energy-to-peak bound.
+% measure, same color as the measure. Omit markers for failed solves.
 fs = 12;
 figure('Color','w','Units','centimeters','Position',[2 2 13 10]);
 ax = axes; hold(ax,'on'); box(ax,'on'); grid(ax,'on');
@@ -280,6 +287,7 @@ end
 f = fullfile(figdir,'data','perf_catalog.tex');
 fid = fopen(f,'w'); assert(fid > 0, 'cannot open %s', f);
 fprintf(fid, '%% Auto-generated by matlab/examples/ex_perf_catalog.m. Do not edit.\n');
+fprintf(fid, '%% Numerical bounds are rounded. A rounded number may lie below the computed bound.\n');
 fprintf(fid, '%% System: A=[-1 1;-1 -1], Bw=[0;1], C=[1 0], J=1.2 I_2 (Section sec:perf:ex:dwell).\n');
 mac = @(name, val, prec, cmt) emit(fid, name, val, prec, cmt);
 mac('PerfCatTstar', Tstar, 3, 'critical dwell-time T^star = ln 1.2 (rho(M) = 1.44 e^{-2T_p} = 1, monodromy operator eq:perf:monodromy); time units');
@@ -293,29 +301,29 @@ mac('PerfCatHtwoRef', H2c(iref), 3, 'H2 cost J_{H_2} at T_p = 1.2, Theorem th:pe
 mac('PerfCatHtwoMC', sqrt(mc.mc.h2), 3, 'white-noise Monte-Carlo estimate of J_{H_2} at T_p = 1.2 (cross-check of Theorem th:perf:h2:periodic); same units');
 mac('PerfCatEtpRef', E2Pc(iref), 3, 'energy-to-peak gain gamma_{energy,peak} at T_p = 1.2, Theorem th:perf:e2p:periodic(b); output amplitude per unit disturbance energy^{1/2}');
 mac('PerfCatPeakRef', PKc(iref), 3, 'hybrid peak gain gamma_peak at T_p = 1.2, Theorem th:perf:peakgain(b), eq:perf:pkleast (= gamma_{energy,peak}^2); output intensity per unit disturbance intensity');
-mac('PerfCatTraceRef', TRc(iref), 3, 'hybrid trace gain gamma_trace at T_p = 1.2, Theorem th:perf:tracegain(b) with Proposition prop:perf:tracel2(a) (periodic bounded-real I-D-GRE, Theorem th:diss:periodic); output energy per unit disturbance energy');
-mac('PerfCatEnEnRef', sqrt(TRc(iref)), 3, 'mean-square hybrid L2 x l2 gain gamma_{energy,energy} = gamma_trace^{1/2} at T_p = 1.2, Proposition prop:perf:tracel2(a); dimensionless gain');
+mac('PerfCatTraceRef', TRc(iref), 3, 'numerical estimate of the hybrid trace gain at T_p = 1.2 by periodic Riccati bisection, Theorem th:perf:tracegain(b) and Proposition prop:perf:tracel2(a); output energy per unit disturbance energy');
+mac('PerfCatEnEnRef', sqrt(TRc(iref)), 3, 'numerical estimate of the mean-square hybrid L2 x l2 gain gamma_{energy,energy} = gamma_trace^{1/2} at T_p = 1.2, Proposition prop:perf:tracel2(a); dimensionless gain');
 mac('PerfCatPtpRef', PPc(iref), 3, 'deterministic peak-to-peak gain gamma_{peak,peak} at T_p = 1.2, Proposition prop:perf:ptpexact(b) along the constant dwell-time sequence; output amplitude per unit disturbance amplitude');
 nm = {'Half','One','Lim'}; lab = {'T_p = 0.5','T_p = 1','T_p = 40 (large-T_p value)'};
 for i = 1:numel(Tcmp)
     mac(['PerfCatHtwo' nm{i}], cmp(i).h2, 3, ['H2 cost J_{H_2} at constant ' lab{i} ', Theorem th:perf:h2:periodic; output units per unit noise intensity']);
     mac(['PerfCatEtp' nm{i}], cmp(i).e2p, 3, ['energy-to-peak gain gamma_{energy,peak} at constant ' lab{i} ', Theorem th:perf:e2p:periodic(b); output amplitude per unit disturbance energy^{1/2}']);
     mac(['PerfCatPeak' nm{i}], cmp(i).peak, 3, ['hybrid peak gain gamma_peak at constant ' lab{i} ', Theorem th:perf:peakgain(b); output intensity per unit disturbance intensity']);
-    mac(['PerfCatTrace' nm{i}], cmp(i).trace, 3, ['hybrid trace gain gamma_trace at constant ' lab{i} ', Theorem th:perf:tracegain(b); output energy per unit disturbance energy']);
+    mac(['PerfCatTrace' nm{i}], cmp(i).trace, 3, ['numerical estimate of the hybrid trace gain at constant ' lab{i} ', Theorem th:perf:tracegain(b); output energy per unit disturbance energy']);
     mac(['PerfCatPtp' nm{i}], cmp(i).pp, 3, ['deterministic peak-to-peak gain gamma_{peak,peak} at constant ' lab{i} ', Proposition prop:perf:ptpexact(b); output amplitude per unit disturbance amplitude']);
 end
-mac('PerfCatPeakMdtHalf', PKm(ih), 3, 'certified peak bound at T_min = 0.5, tube eq:perf:pkMDT of Proposition prop:perf:peakgaindwell(b); output intensity per unit disturbance intensity');
-mac('PerfCatPeakMdtOne', PKm(i1), 3, 'certified peak bound at T_min = 1, tube eq:perf:pkMDT of Proposition prop:perf:peakgaindwell(b); same units');
-mac('PerfCatEtpMdtHalf', E2Pm(ih), 3, 'certified energy-to-peak bound at T_min = 0.5, tube eq:perf:e2pMDT of Theorem th:perf:e2p:MDT; output amplitude per unit disturbance energy^{1/2}');
-mac('PerfCatEtpMdtOne', E2Pm(i1), 3, 'certified energy-to-peak bound at T_min = 1, tube eq:perf:e2pMDT of Theorem th:perf:e2p:MDT; same units');
-mac('PerfCatTraceMdtHalf', TRm(ih), 3, 'certified trace-gain bound at T_min = 0.5, conditions eq:perf:tgMDT of Proposition prop:perf:tracegaindwell(b); output energy per unit disturbance energy');
-mac('PerfCatTraceMdtOne', TRm(i1), 3, 'certified trace-gain bound at T_min = 1, conditions eq:perf:tgMDT of Proposition prop:perf:tracegaindwell(b); same units');
-mac('PerfCatHtwoMdtHalf', H2m(ih), 3, 'certified H2 bound eta^{1/2} at T_min = 0.5, conditions eq:perf:h2MDT and eq:perf:h2MDTbudget of Theorem th:perf:h2:MDT; output units per unit noise intensity');
-mac('PerfCatHtwoMdtOne', H2m(i1), 3, 'certified H2 bound eta^{1/2} at T_min = 1, conditions eq:perf:h2MDT and eq:perf:h2MDTbudget of Theorem th:perf:h2:MDT; same units');
+mac('PerfCatPeakMdtHalf', PKm(ih), 3, 'numerical peak bound at T_min = 0.5, tube eq:perf:pkMDT of Proposition prop:perf:peakgaindwell(b); output intensity per unit disturbance intensity');
+mac('PerfCatPeakMdtOne', PKm(i1), 3, 'numerical peak bound at T_min = 1, tube eq:perf:pkMDT of Proposition prop:perf:peakgaindwell(b); same units');
+mac('PerfCatEtpMdtHalf', E2Pm(ih), 3, 'numerical energy-to-peak bound at T_min = 0.5, tube eq:perf:e2pMDT of Theorem th:perf:e2p:MDT; output amplitude per unit disturbance energy^{1/2}');
+mac('PerfCatEtpMdtOne', E2Pm(i1), 3, 'numerical energy-to-peak bound at T_min = 1, tube eq:perf:e2pMDT of Theorem th:perf:e2p:MDT; same units');
+mac('PerfCatTraceMdtHalf', TRm(ih), 3, 'numerical trace-gain bound at T_min = 0.5, conditions eq:perf:tgMDT of Proposition prop:perf:tracegaindwell(b); output energy per unit disturbance energy');
+mac('PerfCatTraceMdtOne', TRm(i1), 3, 'numerical trace-gain bound at T_min = 1, conditions eq:perf:tgMDT of Proposition prop:perf:tracegaindwell(b); same units');
+mac('PerfCatHtwoMdtHalf', H2m(ih), 3, 'numerical H2 bound eta^{1/2} at T_min = 0.5, conditions eq:perf:h2MDT and eq:perf:h2MDTbudget of Theorem th:perf:h2:MDT; output units per unit noise intensity');
+mac('PerfCatHtwoMdtOne', H2m(i1), 3, 'numerical H2 bound eta^{1/2} at T_min = 1, conditions eq:perf:h2MDT and eq:perf:h2MDTbudget of Theorem th:perf:h2:MDT; same units');
 mac('PerfCatCtLB', gLB, 3, 'continuous-time slice: DC-gain lower bound |C A^{-1} B_w| on gamma_{peak,peak}, Proposition prop:perf:ptplower; output amplitude per unit disturbance amplitude');
 mac('PerfCatCtPtp', gStar, 3, 'continuous-time slice: gamma_{peak,peak} = (1/2) coth(pi/2), Proposition prop:perf:ptpexact(b); same units');
 mac('PerfCatCtSim', realizedCT, 3, 'continuous-time slice: peak of |z| under the sign-matched disturbance eq:perf:signmatched (no jumps), horizon 40; same units');
-mac('PerfCatCtPtpCert', rp2p.gamma, 3, 'continuous-time slice: certified peak-to-peak level gamma, Theorem th:perf:ptp:seq ((lambda,nu) invariant-set LMIs); same units');
+mac('PerfCatCtPtpCert', rp2p.gamma, 3, 'continuous-time slice: numerical peak-to-peak level gamma, Theorem th:perf:ptp:seq ((lambda,nu) invariant-set LMIs); same units');
 mac('PerfCatCtHtwo', h2ct.gamma, 3, 'continuous-time slice: H2 cost J_{H_2} (= (1/8)^{1/2}), Proposition prop:perf:h2classic; output units per unit noise intensity');
 mac('PerfCatCtEtp', e2pct.gamma, 3, 'continuous-time slice: energy-to-peak gain (C Pi C^*)^{1/2}, Theorem th:perf:e2p:seq; output amplitude per unit disturbance energy^{1/2}');
 mac('PerfCatCtPeak', pkct.gamma, 3, 'continuous-time slice: hybrid peak gain C Pi C^*, Theorem th:perf:peakgain; output intensity per unit disturbance intensity');
@@ -338,22 +346,25 @@ g = struct('h2', sqrt(r.H2sq), 'e2p', sqrt(lm), 'peak', lm);
 end
 
 % ============================================================================
-%  Trace gain under constant dwell-time: exact periodic bounded-real test
+%  Numerical estimate of the trace gain under constant dwell-time
 % ============================================================================
 function gtr = tracegain_periodic(A,Bw,C,J,Tp)
-% gamma_trace = g^2, g the least level for which the periodic bounded-real
-% I-D-GRE (timer form, P = -P_infty >= 0)
+% Estimate gamma_trace by bisecting on g and squaring the resulting level.
+% A positive semidefinite periodic solution of the bounded-real equation
 %   -dP/dtau = A'P + P A + C'C + P Bw Bw' P / g^2   on (0,T_p),
 %   P(T_p^-) = J' P(0^+) J,
-% has a bounded positive semidefinite solution (no escape on the period).
-% Feasibility is decided exactly from the symplectic period map
-% Psi = expm(H T_p) blkdiag(J^{-1}, J'): every periodic solution is the graph
-% S = Y X^{-1} of an n-dimensional Psi-invariant subspace; S is accepted if it
-% is real symmetric PSD and its backward flow over one period has no escape.
+% gives a sufficient bound. Use the period map Psi = expm(H T_p) blkdiag(J^{-1}, J')
+% to form candidates S = Y X^{-1} from invariant subspaces. Check the
+% backward flow at 200 points and compare the return value with S.
+% The sampled checks do not exclude a singularity between samples.
 lo = 0; hi = 0.5;
 while ~ric_feasible(A,Bw,C,J,Tp,hi)
     hi = 2*hi;
-    if hi > 1e8; gtr = Inf; return; end
+    if hi > 1e8
+        warning('mvst:perf_catalog:numerical','No periodic trace estimate found at T_p=%g.',Tp);
+        gtr = NaN;
+        return
+    end
 end
 for it = 1:80
     mid = 0.5*(lo+hi);
@@ -385,7 +396,7 @@ for r = 1:size(idx,1)
     if norm(imag(S),'fro') > 1e-8*max(1,norm(S,'fro')); continue; end
     S = real(S); S = (S+S.')/2;
     if min(eig(S)) < -1e-9*max(1,norm(S)); continue; end
-    % backward flow over one period from P(T_p^-) = J' S J: no escape, PSD, returns S
+    % Sample the backward flow from P(T_p^-) = J' S J over one period.
     Z = [eye(n); J.'*S*J]; good = true;
     for k = 1:Ns
         Z = Eh*Z; Xk = Z(1:n,:);
@@ -401,8 +412,7 @@ end
 end
 
 function ok = ric_iter_bounded(A,Bw,C,J,Tp,g)
-% Independent check: backward iteration of the period map from P = 0 over many
-% periods, with escape detection at 50 points per period.
+% Iterate the period map backward from P = 0 using 50 checks per period.
 n = size(A,1); R = Bw*Bw.'/g^2; Q = C.'*C; H = [-A, -R; Q, A.'];
 Ns = 50; Eh = expm(H*Tp/Ns); S = zeros(n); ok = true;
 for k = 1:20000
@@ -422,6 +432,37 @@ end
 %  Timer SOS programs (SOSTOOLS): trace gain (constant / minimum dwell-time)
 %  and H2 under minimum dwell-time
 % ============================================================================
+function [value,ok] = checked_bound(compute,measure,T,deg)
+% Skip only the affected estimate. Unrelated errors must stop the example.
+value = NaN; ok = false;
+where = sprintf('%s, T=%g, degree %d',measure,T,deg);
+try
+    result = compute();
+catch err
+    switch err.identifier
+        case 'mvst:perf:infeasible'
+            warning('mvst:perf_catalog:infeasible', ...
+                '%s. Solver reported infeasibility. %s',where,err.message);
+        case 'mvst:perf:numerical'
+            warning('mvst:perf_catalog:numerical', ...
+                '%s. Numerical failure. %s',where,err.message);
+        otherwise
+            rethrow(err)
+    end
+    return
+end
+if isstruct(result); result = result.gamma; end
+if ~valid_level(result)
+    warning('mvst:perf_catalog:numerical','%s. Invalid level.',where);
+    return
+end
+value = result; ok = true;
+end
+
+function ok = valid_level(v)
+ok = isnumeric(v) && isscalar(v) && isreal(v) && isfinite(v) && v >= 0;
+end
+
 function [gv, ok] = trace_sos(A,Bw,C,J,T,deg,mode,solver)
 % mode 'const': eq:perf:tgconst of th:perf:tracegain(b) on [0,T_p];
 % mode 'min'  : eq:perf:tgMDT of prop:perf:tracegaindwell(b) on [0,T_min].
@@ -436,16 +477,17 @@ Flow = [Pd + A.'*P + P*A + C.'*C, P*Bw; Bw.'*P, -gvar*eye(m)];
 prog = mat_ge(prog, -Flow, gt, th, deg, n+m);                 % full block flow inequality
 prog = mat_ge(prog, P, gt, th, deg, n);                       % P >= 0
 P0 = subs(P,th,0); P1 = subs(P,th,1);
-prog = sosmatrixineq(prog, P1 - J.'*P0*J);                    % jump block (free block: -gvar <= 0)
+Jump = P1 - J.'*P0*J;
+prog = sosmatrixineq(prog, Jump);                             % free block: -gvar <= 0
+checks = {{-Flow,0,1},{P,0,1},{Jump,0,0}};
 if strcmp(mode,'min')
     Tail = [A.'*P1 + P1*A + C.'*C, P1*Bw; Bw.'*P1, -gvar*eye(m)];
     prog = sosmatrixineq(prog, -Tail);                        % free phase at tau = T_min
+    checks{end+1} = {-Tail,0,0};
 end
 prog = sossetobj(prog, gvar);
 [prog,info] = mvst_sossolve(prog, mvst_sosopts(solver));
-ok = info.pinf == 0 && info.dinf == 0 && info.numerr < 2;
-gv = double(sosgetsol(prog, gvar));
-if ~ok; gv = NaN; end
+[gv,ok] = checked_bound(@() mvst_perf_check(prog,info,gvar,checks),['trace ' mode],T,deg);
 end
 
 function [eta, ok] = h2_mdt_sos(A,Bw,C,J,T,deg,solver)
@@ -458,22 +500,26 @@ n = size(A,1);
 pvar th; prog = sosprogram(th); et = dpvar('et'); prog = sosdecvar(prog,et);
 [prog,Q] = sospolymatrixvar(prog,monomials(th,0:deg),[n n],'symmetric');
 gt = th*(1-th); Qd = diff(Q,th)/T;
-prog = mat_ge(prog, -(Qd + A.'*Q + Q*A + C.'*C), gt, th, deg, n);
+Flow = -(Qd + A.'*Q + Q*A + C.'*C);
+prog = mat_ge(prog, Flow, gt, th, deg, n);
 prog = mat_ge(prog, Q, gt, th, deg, n);
 Q0 = subs(Q,th,0); Q1 = subs(Q,th,1);
-prog = sosmatrixineq(prog, Q1 - J.'*Q0*J);
-prog = sosmatrixineq(prog, -(A.'*Q1 + Q1*A + C.'*C));
+Jump = Q1 - J.'*Q0*J;
+Tail = -(A.'*Q1 + Q1*A + C.'*C);
+prog = sosmatrixineq(prog, Jump);
+prog = sosmatrixineq(prog, Tail);
 BB = Bw*Bw.';
 [xg,wg] = gauss_legendre01(ceil((deg+1)/2));
 intval = 0;
 for i = 1:numel(xg); intval = intval + wg(i)*trace(subs(Q,th,xg(i))*BB); end
-prog = sosineq(prog, et*T - T*intval);
-prog = sosineq(prog, et - trace(Q1*BB));
+Budget = et*T - T*intval;
+Rate = et - trace(Q1*BB);
+prog = sosineq(prog, Budget);
+prog = sosineq(prog, Rate);
 prog = sossetobj(prog, et);
 [prog,info] = mvst_sossolve(prog, mvst_sosopts(solver));
-ok = info.pinf == 0 && info.dinf == 0 && info.numerr < 2;
-eta = double(sosgetsol(prog, et));
-if ~ok; eta = NaN; end
+checks = {{Flow,0,1},{Q,0,1},{Jump,0,0},{Tail,0,0},{Budget,0,0},{Rate,0,0}};
+[eta,ok] = checked_bound(@() mvst_perf_check(prog,info,et,checks),'H2 min',T,deg);
 end
 
 function prog = mat_ge(prog, M, gmul, th, deg, sz)
@@ -523,9 +569,9 @@ pp = max(max(v), -fv);
 end
 
 function [pp, tauStar] = ptp_periodic_closed(Tp)
-% Closed form for these data (J = 1.2 I commutes with e^{At}, C e^{Ar} Bw =
-% e^{-r} sin r): the kernel at timer tau is 1.2^{N(r)} e^{-r} sin r with N(r)
-% the number of jumps in (t-r,t); exact antiderivative of e^{-r}|sin r|.
+% J = 1.2 I_2 commutes with e^{At} and C e^{Ar} Bw = e^{-r} sin r.
+% Integrate each period with the antiderivative of e^{-r}|sin r|, truncate
+% the series and maximize the resulting expression numerically.
 F = @(x) Fabs(x);
 K = ceil(log(1e-17)/log(1.2*exp(-Tp))) + 5;        % series truncation (ratio 1.2 e^{-T_p} < 1)
 val = @(tau) F(tau) + sum(1.2.^(1:K) .* (F(tau + (1:K)*Tp) - F(tau + (0:K-1)*Tp)));

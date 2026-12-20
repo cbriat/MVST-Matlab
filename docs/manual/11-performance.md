@@ -29,31 +29,34 @@ parts of a mixed continuous-discrete signal.
 
 ### The Gramian
 
-The covariance measures are obtained from the **controllability (reachability)
-Gramian** $\Pi$, the state second moment under a unit-intensity disturbance
-$w$. For a Hurwitz continuous-time drift it is the steady solution of the
-Lyapunov equation
-
+For a Hurwitz matrix $A$ and in the absence of jumps, the
+controllability Gramian $\Pi$ satisfies
 $$
-A\Pi + \Pi A^\top + B_w B_w^\top = 0,
+A\Pi+\Pi A^\top+B_wB_w^\top=0.
 $$
-
-and for the constant dwell-time impulsive system it is the periodic solution
-$\Pi(\tau) = e^{A\tau}\Pi_0 e^{A^\top\tau} + \int_0^\tau e^{As} B_w B_w^\top e^{A^\top s}\,ds$
-with the reset $\Pi_0 = J\Pi(\bar T)J^\top$ closed over one period. The output
-covariance is
-
+For a constant dwell-time $\bar T$, assume that $Je^{A\bar T}$ is Schur stable.
+The periodic Gramian satisfies
 $$
-S(\tau) = C  \Pi(\tau)  C^\top,
+\begin{aligned}
+\Pi(\tau)&=e^{A\tau}\Pi_0e^{A^\top\tau}
++\int_0^\tau e^{As}B_wB_w^\top e^{A^\top s}ds,\qquad 0\le\tau<\bar T,\\
+\Pi_0&=J\Pi(\bar T^-)J^\top .
+\end{aligned}
 $$
-
-and the measures are its trace and its largest eigenvalue over a period.
+The output covariances on flows and immediately before a jump are given by
+$$
+S(\tau)=C\Pi(\tau)C^\top,\qquad S_d=C_d\Pi(\bar T^-)C_d^\top .
+$$
+For the named measures `peak`, `e2p` and `h2`, specify the jump output
+matrix as `Cd` or `CJ` in the system or the options. With
+`mvst.System.impulsive`, use `CJ`. Omitting the matrix amounts to taking
+$C_d=0$. The older call with a structure as second argument requires
+a zero jump output.
 
 ### The measures, defined
 
-`S.perf(measure)` computes a named performance measure, routing per system class
-to the matching engine (Riccati / lifted-eigenvalue for the induced gains,
-Lyapunov Gramian for the covariance measures). The measures are the following.
+The field `res.gamma` gives the requested level. The following
+two formulas are stated for continuous-time signals.
 
 The **mean-square L2 gain** `'l2'` is the worst-case energy amplification (the
 $H_\infty$-type gain), delegated to `mvst_l2gain`:
@@ -69,30 +72,24 @@ $$
 = \sup_{w \ne 0} \frac{\|z\|_{L_2}^2}{\|w\|_{L_2}^2} .
 $$
 
-The **energy-to-peak (generalized H2) gain** `'e2p'` is the induced
-$L_2 \to L_\infty$ gain,
-
+The **energy-to-peak gain** `e2p` of the deterministic system is the
+supremum of the output magnitudes on flows and at jumps for inputs of unit energy
+and zero initial state. Its square is the **peak gain** `peak`.
+For the periodic system, we have
 $$
-\gamma_{\mathrm{e2p}} = \sup_{w \ne 0} \frac{\|z\|_{L_\infty}}{\|w\|_{L_2}}
-= \sqrt{\sup_\tau \lambda_{\max}\bigl(C \Pi(\tau) C^\top\bigr)} .
+\gamma_{\mathrm{e2p}}^2=\gamma_{\mathrm{peak}}=
+\max\left\{\sup_{0\le\tau<\bar T}\lambda_{\max}(S(\tau)),
+\lambda_{\max}(S_d)\right\}.
 $$
-
-The **peak gain** `'peak'` is its square,
-
+The **$H_2$ cost** `h2` is the square root of the mean output power
+under a unit-intensity input on flows. Hence,
 $$
-\gamma_{\mathrm{peak}} = \gamma_{\mathrm{e2p}}^2
-= \sup_\tau \lambda_{\max}\bigl(C \Pi(\tau) C^\top\bigr) .
+\gamma_{H_2}^2=\frac{1}{\bar T}\left(
+\int_0^{\bar T}\mathrm{tr}(S(\tau))d\tau+\mathrm{tr}(S_d)\right).
 $$
+In the absence of jumps, the squared energy-to-peak gain and squared $H_2$ cost reduce to the
+largest eigenvalue and the trace of $C\Pi C^\top$, respectively.
 
-The **H2 cost** `'h2'` is the average output power,
-
-$$
-\gamma_{H_2} = \sqrt{\frac{1}{\bar T}\int_0^{\bar T} \mathrm{tr}\bigl(C \Pi(\tau) C^\top\bigr)\,d\tau},
-$$
-
-which reduces to the classical $H_2$ norm in the jump-free case. The
-**deterministic peak-to-peak (star-norm)** `'p2p'` is the induced
-$L_\infty \to L_\infty$ gain; it is not covered by an exact engine (see below).
 
 ```matlab
 S = mvst.System.ct([-1 0.5; 0 -2], zeros(2,0), 'Bw', [1;0], 'C', [1 0]);
@@ -106,16 +103,16 @@ e2p = 0.707107
 peak = 0.500000
 ```
 
-Note `peak` (0.5) is the square of `e2p` (0.7071), as defined. For a scalar
-output $C\Pi C^\top$ is a scalar, so its trace and largest eigenvalue coincide
-and `h2 = e2p`; with a vector output they differ. `res.gamma` carries the measure
-value and `res.measure` / `res.class` the resolved names.
+For a jump-free system, `h2` and `e2p` coincide if and only if
+the output covariance has rank at most one, as in this example.
+For periodic systems, even a scalar output can have different
+mean and peak powers.
 
 ### Coverage matrix
 
-Not every measure is characterized for every class by the available methods. The
-dispatcher computes the pairs below and raises `mvst:perf:unsupported` (naming
-the nearest supported pair) for the rest:
+In the impulsive/sd column, `l2` and `tracegain` refer to a flow input
+and sampled output without resets. The other entries refer to the
+periodic system above.
 
 | measure | ct | mjls | switched | impulsive/sd | poisson |
 |---|---|---|---|---|---|
@@ -125,40 +122,37 @@ the nearest supported pair) for the rest:
 | `peak` | yes | no | no | yes | no |
 | `h2` | yes | no | no | yes | no |
 
-The induced gains (`l2`, `tracegain`) inherit every class of `mvst_l2gain`. The
-periodic Gramian requires a Schur stable period map. The integral for
-`H2sq` is computed by an augmented matrix exponential. For the periodic
-problem, `e2psq` and `p2psq` bound the maxima of the largest eigenvalue
-and the trace of the output covariance, respectively. The calculation
-uses a second derivative bound between samples and is subject to
-roundoff. The fields `e2psqLower` and `p2psqLower` give sampled lower
-bounds. The flag `peakConverged` indicates whether both relative gaps
-are at most $10^{-8}$. The arrays `tau`, `power` and `lambda` are
-provided for plotting.
+For a fixed period, `H2sq` includes the flow integral computed by
+matrix exponentiation and the pre-jump contribution. The fields
+`e2psq` and `p2psq` bound the peak eigenvalue and peak trace,
+respectively. The computation bounds the interpolation error between
+flow samples. The lower bounds `e2psqLower` and `p2psqLower` use
+the sampled values. Both bounds include the jump output.
+The flag `peakConverged` indicates whether both relative gaps
+are at most $10^{-8}$, up to roundoff. The arrays `tau`, `power`
+and `lambda` describe the flow alone.
 
-Two further families
-are routed to the dwell-time backend `mvst_perf_dwell` (next section): the
-minimum and range dwell-time versions of `e2p`, `peak`, and `h2` (select with
-`opts.dwell`), and the deterministic peak-to-peak (star-norm) measure `p2p`,
-which needs an invariant-set LMI with a free decay rate. Both need an SOS or SDP
-backend. Pairs that are covered by none of these (for example the multi-mode
-stochastic covariance measures) are refused deliberately: rather than silently
-returning an approximate or wrong number, the dispatcher raises
-`mvst:perf:unsupported` and points at the closest supported measure.
+The Gramian and dwell-time calculations for `peak`, `e2p`, `h2`,
+`p2p` and `peakfull` require a single deterministic mode, no Poisson
+jumps, no jump inputs and no direct feedthrough. Nonzero `Ac`,
+`Dwc`, `Dw`, `F`, `Bd` and `DJ` are unsupported.
 
 ## Dwell-time and peak-to-peak measures
 
 ### `mvst_perf_dwell`
 
-`res = mvst_perf_dwell(sys, measure, opts)` is the backend of `mvst_perf` for
-the timer-dependent measures; it is normally reached through `S.perf` or
-`mvst_perf`. The measure is `'peak'`, `'e2p'`, or `'h2'` with `opts.dwell` in
-`{'min','range'}` (and `opts.Tmin`, `opts.Tmax`, `opts.deg` for the degree of the
-timer certificate), or `'p2p'` / `'peakfull'` for the deterministic peak-to-peak
-and amplitude-bounded peak gains. The dwell-time tubes and, by default, the
-decay-rate certificates (a two-parameter bisection) use SOSTOOLS; the legacy YALMIP
-formulation of the decay-rate certificates is `opts.engine = 'yalmip'` (optional
-external dependency, not bundled).
+For `peak`, `e2p` and `h2`, set `opts.dwell` to `'min'` or `'range'`,
+specify `Tmin` and, in the range case, `Tmax`. The field `deg` sets
+the degree of the polynomial certificate. The jump output is tested
+at the minimum dwell-time with a frozen certificate thereafter, or
+at every admissible length in the range case. The $H_2$ calculation
+integrates the polynomial coefficients and imposes the budget for
+each such length.
+
+The following calculations use SOSTOOLS with SeDuMi. The results are
+numerical estimates rounded to four decimal places. The recovered timer inequalities are checked
+on the interval with an absolute tolerance of $10^{-6}$ after normalizing
+the input and output matrices.
 
 ```matlab
 s = struct('A',[-0.2 1;-1 -0.2],'Bw',[0.5;0.3],'C',[1 0],'J',0.6*eye(2));
@@ -173,16 +167,26 @@ The same system under the deterministic peak-to-peak measure:
 
 ```matlab
 r = mvst_perf(s,'p2p',struct('dwell','min','Tmin',1,'deg',4));
-fprintf('p2p = %.4f (lower bound field gammaLB)\n',r.gamma);
+fprintf('p2p = %.4f\n',r.gamma);
 ```
 ```
-p2p = 2.1503 (lower bound field gammaLB)
+p2p = 2.1523
 ```
 
-`res.gamma` is the certified value (an upper bound for `p2p`, with the DC-gain
-companion lower bound in `res.gammaLB`), and `res.lambda`, `res.nu` the decay
-parameters at the optimum. The `p2p` call takes noticeably longer than the
-others because of the bisection.
+For `p2p` and `peakfull`, the toolbox computes upper bounds.
+The calculations search a grid of decay parameters
+and refine the flow rate locally. The fields `lambda` and `nu` give
+the selected parameters. For `p2p`, set `opts.timer = true` to try a
+timer-dependent certificate starting from a constant one. An infinite
+result means that the search found no finite bound.
+
+In this example `gammaLB` is empty because the system has resets.
+For a stable continuous-time system without jumps, the lower bounds
+returned in `gammaLB` for `p2p` and for the full-block peak level
+`peakfull` are, respectively,
+$$
+\|CA^{-1}B_w\|_2\quad\text{and}\quad\|CA^{-1}B_w\|_2^2.
+$$
 
 ## Worked case study: a performance sweep
 
@@ -242,5 +246,6 @@ The $H_2$ and energy-to-peak costs coincide because the output is scalar (see th
 $\zeta = 0.1$: a lightly damped mode is far more sensitive to worst-case
 disturbance energy than the average-power measures suggest.
 
-The exact engines used in this case study need only base MATLAB; the dwell-time
-backend `mvst_perf_dwell` needs SOSTOOLS and an SDP backend.
+The calculations in this case study use base MATLAB. The timer
+inequalities use SOSTOOLS with a supported solver. The optional
+YALMIP formulation applies to the constant peak bounds.

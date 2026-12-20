@@ -3929,32 +3929,35 @@ parts of a mixed continuous-discrete signal.
 \hypertarget{the-gramian}{%
 \subsection{The Gramian}\label{the-gramian}}
 
-The covariance measures are obtained from the \textbf{controllability (reachability)
-Gramian} \(\Pi\), the state second moment under a unit-intensity disturbance
-\(w\). For a Hurwitz continuous-time drift it is the steady solution of the
-Lyapunov equation
-
+For a Hurwitz matrix \(A\) and in the absence of jumps, the
+controllability Gramian \(\Pi\) satisfies
 \[
-A\Pi + \Pi A^\top + B_w B_w^\top = 0,
+A\Pi+\Pi A^\top+B_wB_w^\top=0.
 \]
-
-and for the constant dwell-time impulsive system it is the periodic solution
-\(\Pi(\tau) = e^{A\tau}\Pi_0 e^{A^\top\tau} + \int_0^\tau e^{As} B_w B_w^\top e^{A^\top s}\,ds\)
-with the reset \(\Pi_0 = J\Pi(\bar T)J^\top\) closed over one period. The output
-covariance is
-
+For a constant dwell-time \(\bar T\), assume that \(Je^{A\bar T}\) is Schur stable.
+The periodic Gramian satisfies
 \[
-S(\tau) = C  \Pi(\tau)  C^\top,
+\begin{aligned}
+\Pi(\tau)&=e^{A\tau}\Pi_0e^{A^\top\tau}
++\int_0^\tau e^{As}B_wB_w^\top e^{A^\top s}ds,\qquad 0\le\tau<\bar T,\\
+\Pi_0&=J\Pi(\bar T^-)J^\top .
+\end{aligned}
 \]
-
-and the measures are its trace and its largest eigenvalue over a period.
+The output covariances on flows and immediately before a jump are given by
+\[
+S(\tau)=C\Pi(\tau)C^\top,\qquad S_d=C_d\Pi(\bar T^-)C_d^\top .
+\]
+For the named measures \code{peak}, \code{e2p} and \code{h2}, specify the jump output
+matrix as \code{Cd} or \code{CJ} in the system or the options. With
+\code{mvst.System.impulsive}, use \code{CJ}. Omitting the matrix amounts to taking
+\(C_d=0\). The older call with a structure as second argument requires
+a zero jump output.
 
 \hypertarget{the-measures-defined}{%
 \subsection{The measures, defined}\label{the-measures-defined}}
 
-\code{S.perf(measure)} computes a named performance measure, routing per system class
-to the matching engine (Riccati / lifted-eigenvalue for the induced gains,
-Lyapunov Gramian for the covariance measures). The measures are the following.
+The field \code{res.gamma} gives the requested level. The following
+two formulas are stated for continuous-time signals.
 
 The \textbf{mean-square L2 gain} \code{'l2'} is the worst-case energy amplification (the
 \(H_\infty\)-type gain), delegated to \code{mvst\_l2gain}:
@@ -3970,30 +3973,24 @@ The \textbf{trace gain} \code{'tracegain'} is its square,
 = \sup_{w \ne 0} \frac{\|z\|_{L_2}^2}{\|w\|_{L_2}^2} .
 \]
 
-The \textbf{energy-to-peak (generalized H2) gain} \code{'e2p'} is the induced
-\(L_2 \to L_\infty\) gain,
-
+The \textbf{energy-to-peak gain} \code{e2p} of the deterministic system is the
+supremum of the output magnitudes on flows and at jumps for inputs of unit energy
+and zero initial state. Its square is the \textbf{peak gain} \code{peak}.
+For the periodic system, we have
 \[
-\gamma_{\mathrm{e2p}} = \sup_{w \ne 0} \frac{\|z\|_{L_\infty}}{\|w\|_{L_2}}
-= \sqrt{\sup_\tau \lambda_{\max}\bigl(C \Pi(\tau) C^\top\bigr)} .
+\gamma_{\mathrm{e2p}}^2=\gamma_{\mathrm{peak}}=
+\max\left\{\sup_{0\le\tau<\bar T}\lambda_{\max}(S(\tau)),
+\lambda_{\max}(S_d)\right\}.
 \]
-
-The \textbf{peak gain} \code{'peak'} is its square,
-
+The \textbf{\(H_2\) cost} \code{h2} is the square root of the mean output power
+under a unit-intensity input on flows. Hence,
 \[
-\gamma_{\mathrm{peak}} = \gamma_{\mathrm{e2p}}^2
-= \sup_\tau \lambda_{\max}\bigl(C \Pi(\tau) C^\top\bigr) .
+\gamma_{H_2}^2=\frac{1}{\bar T}\left(
+\int_0^{\bar T}\mathrm{tr}(S(\tau))d\tau+\mathrm{tr}(S_d)\right).
 \]
+In the absence of jumps, the squared energy-to-peak gain and squared \(H_2\) cost reduce to the
+largest eigenvalue and the trace of \(C\Pi C^\top\), respectively.
 
-The \textbf{H2 cost} \code{'h2'} is the average output power,
-
-\[
-\gamma_{H_2} = \sqrt{\frac{1}{\bar T}\int_0^{\bar T} \mathrm{tr}\bigl(C \Pi(\tau) C^\top\bigr)\,d\tau},
-\]
-
-which reduces to the classical \(H_2\) norm in the jump-free case. The
-\textbf{deterministic peak-to-peak (star-norm)} \code{'p2p'} is the induced
-\(L_\infty \to L_\infty\) gain; it is not covered by an exact engine (see below).
 
 \begin{lstlisting}[style=matlabstyle]
 S = mvst.System.ct([-1 0.5; 0 -2], zeros(2,0), 'Bw', [1;0], 'C', [1 0]);
@@ -4008,17 +4005,17 @@ e2p = 0.707107
 peak = 0.500000
 \end{lstlisting}
 
-Note \code{peak} (0.5) is the square of \code{e2p} (0.7071), as defined. For a scalar
-output \(C\Pi C^\top\) is a scalar, so its trace and largest eigenvalue coincide
-and \code{h2 = e2p}; with a vector output they differ. \code{res.gamma} carries the measure
-value and \code{res.measure} / \code{res.class} the resolved names.
+For a jump-free system, \code{h2} and \code{e2p} coincide if and only if
+the output covariance has rank at most one, as in this example.
+For periodic systems, even a scalar output can have different
+mean and peak powers.
 
 \hypertarget{coverage-matrix}{%
 \subsection{Coverage matrix}\label{coverage-matrix}}
 
-Not every measure is characterized for every class by the available methods. The
-dispatcher computes the pairs below and raises \code{mvst:perf:unsupported} (naming
-the nearest supported pair) for the rest:
+In the impulsive/sd column, \code{l2} and \code{tracegain} refer to a flow input
+and sampled output without resets. The other entries refer to the
+periodic system above.
 
 \begin{longtable}[]{@{}llllll@{}}
 \toprule
@@ -4033,26 +4030,20 @@ measure & ct & mjls & switched & impulsive/sd & poisson \\
 \bottomrule
 \end{longtable}
 
-The induced gains (\code{l2}, \code{tracegain}) inherit every class of \code{mvst\_l2gain}. The
-periodic Gramian requires a Schur stable period map. The integral for
-\code{H2sq} is computed by an augmented matrix exponential. For the periodic
-problem, \code{e2psq} and \code{p2psq} bound the maxima of the largest eigenvalue
-and the trace of the output covariance, respectively. The calculation
-uses a second derivative bound between samples and is subject to
-roundoff. The fields \code{e2psqLower} and \code{p2psqLower} give sampled lower
-bounds. The flag \code{peakConverged} indicates whether both relative gaps
-are at most \(10^{-8}\). The arrays \code{tau}, \code{power} and \code{lambda} are
-provided for plotting.
+For a fixed period, \code{H2sq} includes the flow integral computed by
+matrix exponentiation and the pre-jump contribution. The fields
+\code{e2psq} and \code{p2psq} bound the peak eigenvalue and peak trace,
+respectively. The computation bounds the interpolation error between
+flow samples. The lower bounds \code{e2psqLower} and \code{p2psqLower} use
+the sampled values. Both bounds include the jump output.
+The flag \code{peakConverged} indicates whether both relative gaps
+are at most \(10^{-8}\), up to roundoff. The arrays \code{tau}, \code{power}
+and \code{lambda} describe the flow alone.
 
-Two further families
-are routed to the dwell-time backend \code{mvst\_perf\_dwell} (next section): the
-minimum and range dwell-time versions of \code{e2p}, \code{peak}, and \code{h2} (select with
-\code{opts.dwell}), and the deterministic peak-to-peak (star-norm) measure \code{p2p},
-which needs an invariant-set LMI with a free decay rate. Both need an SOS or SDP
-backend. Pairs that are covered by none of these (for example the multi-mode
-stochastic covariance measures) are refused deliberately: rather than silently
-returning an approximate or wrong number, the dispatcher raises
-\code{mvst:perf:unsupported} and points at the closest supported measure.
+The Gramian and dwell-time calculations for \code{peak}, \code{e2p}, \code{h2},
+\code{p2p} and \code{peakfull} require a single deterministic mode, no Poisson
+jumps, no jump inputs and no direct feedthrough. Nonzero \code{Ac},
+\code{Dwc}, \code{Dw}, \code{F}, \code{Bd} and \code{DJ} are unsupported.
 
 \hypertarget{dwell-time-and-peak-to-peak-measures}{%
 \section{Dwell-time and peak-to-peak measures}\label{dwell-time-and-peak-to-peak-measures}}
@@ -4060,15 +4051,18 @@ returning an approximate or wrong number, the dispatcher raises
 \hypertarget{mvst_perf_dwell}{%
 \subsection{\texorpdfstring{\code{mvst\_perf\_dwell}}{mvst\_perf\_dwell}}\label{mvst_perf_dwell}}
 
-\code{res = mvst\_perf\_dwell(sys, measure, opts)} is the backend of \code{mvst\_perf} for
-the timer-dependent measures; it is normally reached through \code{S.perf} or
-\code{mvst\_perf}. The measure is \code{'peak'}, \code{'e2p'}, or \code{'h2'} with \code{opts.dwell} in
-\code{\{'min','range'\}} (and \code{opts.Tmin}, \code{opts.Tmax}, \code{opts.deg} for the degree of the
-timer certificate), or \code{'p2p'} / \code{'peakfull'} for the deterministic peak-to-peak
-and amplitude-bounded peak gains. The dwell-time tubes and, by default, the
-decay-rate certificates (a two-parameter bisection) use SOSTOOLS; the legacy YALMIP
-formulation of the decay-rate certificates is \code{opts.engine = 'yalmip'} (optional
-external dependency, not bundled).
+For \code{peak}, \code{e2p} and \code{h2}, set \code{opts.dwell} to \code{'min'} or \code{'range'},
+specify \code{Tmin} and, in the range case, \code{Tmax}. The field \code{deg} sets
+the degree of the polynomial certificate. The jump output is tested
+at the minimum dwell-time with a frozen certificate thereafter, or
+at every admissible length in the range case. The \(H_2\) calculation
+integrates the polynomial coefficients and imposes the budget for
+each such length.
+
+The following calculations use SOSTOOLS with SeDuMi. The results are
+numerical estimates rounded to four decimal places. The recovered timer inequalities are checked
+on the interval with an absolute tolerance of \(10^{-6}\) after normalizing
+the input and output matrices.
 
 \begin{lstlisting}[style=matlabstyle]
 s = struct('A',[-0.2 1;-1 -0.2],'Bw',[0.5;0.3],'C',[1 0],'J',0.6*eye(2));
@@ -4084,17 +4078,27 @@ The same system under the deterministic peak-to-peak measure:
 
 \begin{lstlisting}[style=matlabstyle]
 r = mvst_perf(s,'p2p',struct('dwell','min','Tmin',1,'deg',4));
-fprintf('p2p = %.4f (lower bound field gammaLB)\n',r.gamma);
+fprintf('p2p = %.4f\n',r.gamma);
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-p2p = 2.1503 (lower bound field gammaLB)
+p2p = 2.1523
 \end{lstlisting}
 
-\code{res.gamma} is the certified value (an upper bound for \code{p2p}, with the DC-gain
-companion lower bound in \code{res.gammaLB}), and \code{res.lambda}, \code{res.nu} the decay
-parameters at the optimum. The \code{p2p} call takes noticeably longer than the
-others because of the bisection.
+For \code{p2p} and \code{peakfull}, the toolbox computes upper bounds.
+The calculations search a grid of decay parameters
+and refine the flow rate locally. The fields \code{lambda} and \code{nu} give
+the selected parameters. For \code{p2p}, set \code{opts.timer = true} to try a
+timer-dependent certificate starting from a constant one. An infinite
+result means that the search found no finite bound.
+
+In this example \code{gammaLB} is empty because the system has resets.
+For a stable continuous-time system without jumps, the lower bounds
+returned in \code{gammaLB} for \code{p2p} and for the full-block peak level
+\code{peakfull} are, respectively,
+\[
+\|CA^{-1}B_w\|_2\quad\text{and}\quad\|CA^{-1}B_w\|_2^2.
+\]
 
 \hypertarget{worked-case-study-a-performance-sweep}{%
 \section{Worked case study: a performance sweep}\label{worked-case-study-a-performance-sweep}}
@@ -4157,9 +4161,9 @@ The \(H_2\) and energy-to-peak costs coincide because the output is scalar (see 
 \(\zeta = 0.1\): a lightly damped mode is far more sensitive to worst-case
 disturbance energy than the average-power measures suggest.
 
-The exact engines used in this case study need only base MATLAB; the dwell-time
-backend \code{mvst\_perf\_dwell} needs SOSTOOLS and an SDP backend.
-
+The calculations in this case study use base MATLAB. The timer
+inequalities use SOSTOOLS with a supported solver. The optional
+YALMIP formulation applies to the constant peak bounds.
 
 \hypertarget{chap:13-api-reference}{%
 \chapter{API reference}\label{chap:13-api-reference}}
@@ -4528,7 +4532,7 @@ Area prefix & Raised by & Typical reason \\
 \code{mvst:System:} & the \code{mvst.System} factories & dimension mismatch, bad generator \\
 \code{mvst:opts:} / \code{mvst:mode:} & option and model builders & missing / malformed field \\
 \code{mvst:pos:} & the positive-systems LP family & missing data, bad class/norm, no Optimization Toolbox \\
-\code{mvst:perf:} & \code{mvst\_perf} & unsupported class-measure pair, missing I/O \\
+\code{mvst:perf:} & \code{mvst\_perf} & unsupported data, missing I/O, solver failure \\
 \code{mvst:stability:} / \code{mvst:stabilize:} & stability / stabilization & bad class, coupling, dwell-time data \\
 \code{mvst:l2gain:} / \code{mvst:game\_gamma:} & gain / game routers & missing per-class data \\
 \code{mvst:steer:} & steering & bad target, horizon, or class \\
@@ -4536,10 +4540,14 @@ Area prefix & Raised by & Typical reason \\
 \bottomrule
 \end{longtable}
 
-Two identifiers are worth knowing specifically:
-\code{mvst:pos:noOptimToolbox} (the positive-systems LPs need \code{linprog}) and
-\code{mvst:perf:unsupported} (a performance measure the book does not characterize for
-that class; the message names the nearest supported pair).
+The positive-system LPs require \code{linprog} (\code{mvst:pos:noOptimToolbox}).
+For the performance measures, \code{mvst:perf:unsupported} indicates
+unsupported data or a class outside the scope of the calculation.
+The error \code{mvst:perf:jumpInput} indicates an unsupported jump input
+or jump feedthrough. For a dwell-time tube or budget,
+\code{mvst:perf:infeasible} reports solver infeasibility and
+\code{mvst:perf:numerical} indicates a numerical failure or an inequality
+that could not be verified. Neither error proves that the gain is infinite.
 
 \hypertarget{troubleshooting}{%
 \section{Troubleshooting}\label{troubleshooting}}
@@ -4565,9 +4573,10 @@ is on the feasible side of its threshold. The dwell-time routines expose
 \textbf{Tolerance knobs.} The copositive LPs take \code{opts.margin} (the strict-inequality
 slack) and \code{opts.pmin} (the lower bound normalizing the positive certificate);
 \code{mvst\_pos\_stabilize} takes \code{opts.eps} (the copositive decrease margin, raise it
-for a faster closed-loop decay). The Gramian engines take ODE
-tolerances (\code{opts.reltol}, \code{opts.abstol}) and quadrature counts (\code{opts.npts},
-\code{opts.profpts}).
+for a faster closed-loop decay). For periodic Gramians, \code{opts.npts} sets the initial
+grid used to bound the peaks. The field \code{opts.profpts} sets the
+resolution of the plot over each period. The power integral is
+computed by matrix exponentiation.
 
 \textbf{An \code{mvst.System} call errors on construction.} The factories validate
 dimensions eagerly and raise \code{mvst:System:dim} (or \code{:generator}) with the

@@ -5,6 +5,13 @@ here. The project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- The `peak`, `e2p` and `h2` calculations include the pre-jump output.
+  The dwell-time routines check recovered inequalities and impose the
+  integral budget for each admissible length. The static lower bounds for
+  `p2p` and `peakfull` require a stable jump-free system. These five measures
+  reject unsupported jump inputs. The tests in `tperfverification`
+  cover the periodic and dwell-time calculations and system conversions.
+
 - The continuous-time optimal control solvers include Poisson state
   resets, test the input block and check the integration endpoint.
   Infinite-horizon calculations verify closed-loop second-moment stability.

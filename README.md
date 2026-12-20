@@ -46,9 +46,12 @@ algebraic Riccati equation and stability. For sampled-data games, supply
 the assumptions and numerical checks for each case. A finite-horizon
 shooting calculation alone cannot certify an infinite-horizon gain.
 
-For periodic covariance measures, `mvst_perf` checks the period map
-and computes the mean power by matrix exponentiation. For peak values,
-check `peakConverged` and the lower and upper bounds in the result.
+For the periodic measures `peak`, `e2p` and `h2`, `mvst_perf` includes
+the output `Cd` (or `CJ`) immediately before the reset. The squared
+`h2` cost is the mean power including the jump contribution. For peak
+values, check `peakConverged` and the lower and upper bounds.
+These calculations require a single deterministic mode with no jump
+input or direct feedthrough. See [Further performance measures](docs/manual/11-performance.md).
 
 The continuous-time Riccati solvers include Poisson state resets.
 They require a positive definite input block. An incomplete integration
