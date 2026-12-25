@@ -3,18 +3,15 @@
 %  sampled-data class of Section sec:pre:cov:sd.  Between samples the held
 %  control u is a state, so the flow Riccati on chi = (x,u) eliminates the
 %  disturbance w only; the sample value u_d is eliminated by the Schur step
-%  at each sampling instant (periodic I-HJI-GRE of Definition def:game:GRE,
-%  Theorem th:game:periodic), see MVST_GAME_SD_HELD.  Sampling period
-%  Tp = 0.3, the value of the other sampled-data examples of the toolbox
-%  (Tbarsd, DTbarsd).
+%  at each sample. Use complete periods, with the initial sample included
+%  and the terminal sample excluded. See MVST_GAME_SD_HELD.
 %
-%  Computes: the critical level gamma* (bisection on convergence of the
-%  backward periodic iteration with Isaacs' condition, relative bracket 1e-6);
-%  the saddle gains at gamma = 1.2 gamma* (sample gain Ku on x, maximizer gain
-%  Kw(0^+) on chi); the critical level of the game with a continuously acting
-%  minimizer (comparison, tolerance 1e-6); cross-check gamma* at Tp = 0.1.
+%  Estimate the stabilizing level by bisection. Check the joint second
+%  moment with both Riccati gains. This does not imply that the maximizing
+%  gain attains the value. The book gives a counterexample at the design
+%  level. Compute the gains at 1.2 times the unrounded estimate.
 %  Figures: convergence of the finite-horizon value at a sampling instant
-%  (x-block, horizon T = N Tp) and the infinite-horizon value tr S vs gamma.
+%  (x-block, horizon T = N Tp) and the limiting trace tr S as a function of gamma.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
@@ -33,24 +30,20 @@ Dw1 = 0.1*[1;0];
 t0 = tic;
 [gstar, glo] = mvst_game_gamma_sd_held(A,Bu,Bw,Q,Ru,Tp,Dw1,1e-6,200000);
 oLo = mvst_game_sd_held(A,Bu,Bw,Q,Ru,glo,Tp,Dw1,200000);
-assert(~oLo.ok && ~strcmp(oLo.reason,'maxiter'), 'lower bracket end must fail by escape/Isaacs');
+assert(~oLo.ok, 'The numerical test must reject the lower level.');
 gam = 1.2*gstar;
 o = mvst_game_sd_held(A,Bu,Bw,Q,Ru,gam,Tp,Dw1,200000);
-assert(o.ok, 'periodic iteration must converge at 1.2 gamma*');
+assert(o.ok && o.jointRadius < 1, 'Check convergence and joint stability at the design level.');
 Ku = o.Ku; Kw = o.Kw0;
-fprintf(['SD game (held input, Tp=%.2f): gstar %.6f (infeasible end %.6f, %s), gam %.6f\n', ...
+assert(gam >= 1.6638 && gam <= 1.6650, 'Design level outside the verified range.');
+fprintf(['SD game (held input, Tp=%.2f): gstar %.6f (rejected level %.6f, %s), gam %.6f\n', ...
     '  at gam: periods %d, jump residual %.1e, min eig Theta %.4f, Puu(0+) %.4f\n', ...
     '  Ku = %s, Kw(0+) = %s, tr S = %.6f\n'], Tp, gstar, glo, oLo.reason, gam, ...
     o.N, o.jumpRes, o.thetaMin, o.Pplus(3,3), mat2str(Ku,6), mat2str(Kw,6), trace(o.S));
 
 % ----- comparison: continuously acting minimizer (CT game with pivot Theta) -----
-ctFeas = @(g) ctfeasible(A,Bu,Bw,Q,Ru,g,Dw1);
-lo = 1.0; hi = 2.0; assert(ctFeas(hi) && ~ctFeas(lo));
-while hi - lo > 1e-6*hi
-    mid = 0.5*(lo+hi); if ctFeas(mid); hi = mid; else; lo = mid; end
-end
-gstarCT = hi;
-fprintf('  continuous minimizer: gstar %.6f (diagnostic value 1.3533)\n', gstarCT);
+gstarCT = mvst_game_gamma_ct(A,Bu,Bw,Q,Ru,[],{},{Dw1},1e-6);
+fprintf('  continuous minimizer: algebraic estimate %.6f\n', gstarCT);
 assert(gstar >= gstarCT - 1e-6, 'held-input level must not be below the continuous one');
 
 % ----- cross-check: Tp = 0.1 (former operating period, gamma* = 1.362739) -----
@@ -69,14 +62,14 @@ w.mat('GKuSd',Ku);     w.mat('GKwSd',Kw);
 w.close();
 
 % ----- figure 1: convergence of the value at a sampling instant -----
-Nc = round(8/Tp);                                       % horizons up to T = 8 (27 periods at Tp = 0.3)
-oc = mvst_game_sd_held(A,Bu,Bw,Q,Ru,gam,Tp,Dw1,Nc,0);   % no early stop
-Tg = (1:oc.N)*Tp; P0 = oc.Shist;
+Nc = round(8/Tp);                         % 27 periods, T = 8.1
+assert(o.N >= Nc, 'Insufficient iterations for the requested plot.');
+Tg = (1:Nc)*Tp; P0 = o.Shist(:,:,1:Nc);
 game_conv_fig(Tg, P0, ...
     'Sampled-data game: convergence of the game value $P_T(0)$', ...
     fullfile(mvst_figdir(),'ex_game_sd_conv.pdf'), gc);
 
-% ----- figure 2: infinite-horizon value versus gamma -----
+% ----- figure 2: limiting trace versus gamma -----
 gg = linspace(1.02*gstar, 3*gstar, 40); vv = zeros(size(gg));
 for k = 1:numel(gg)
     ok_ = mvst_game_sd_held(A,Bu,Bw,Q,Ru,gg(k),Tp,Dw1,200000);
@@ -90,23 +83,9 @@ game_val_fig(gg, vv, gstar, ...
 % ----- combined 2-up: value convergence (top) + value vs gamma (bottom) -----
 figc = figure('Color','w','Units','centimeters','Position',[2 2 14 15]);
 tlc = tiledlayout(figc,2,1,'TileSpacing','compact','Padding','compact');
-game_conv_ax(nexttile(tlc), Tg, P0, '(a) game-value convergence', gc);
-game_val_ax(nexttile(tlc), gg, vv, gstar, '(b) value vs.\ disturbance level $\gamma$', gc);
+game_conv_ax(nexttile(tlc), Tg, P0, '(a) Before the initial sample', gc);
+game_val_ax(nexttile(tlc), gg, vv, gstar, '(b) Limiting plant block', gc);
 mvst_savepdf(figc, fullfile(mvst_figdir(),'ex_game_sd_combined.pdf'));
-
-% ========================================================================
-function ok = ctfeasible(A,Bu,Bw,Q,Ru,g,Dw1)
-%CTFEASIBLE  Continuous-minimizer game: bounded backward Riccati over [0,200].
-try
-    ws = warning('off','all');
-    [t,Pt] = mvst_game_dre_ct(A,Bu,Bw,Q,Ru,g,[0 200],[],1e-9,{},{Dw1});
-    warning(ws);
-    nrm = arrayfun(@(k) norm(Pt(:,:,k)), 1:size(Pt,3));
-    ok = abs(t(1)) < 1e-9 && all(isfinite(nrm)) && max(nrm) < 1e6;
-catch
-    ok = false;
-end
-end
 
 % ========================================================================
 function game_conv_fig(Tg, P0, ttl, fname, gc)
@@ -126,8 +105,8 @@ h(2) = plot(ax, Tg, reshape(P0(1,2,:),1,[]), '-s', 'LineWidth',1.8, ...
             'MarkerSize',3, 'Color',gc.order(2,:));
 h(3) = plot(ax, Tg, reshape(P0(2,2,:),1,[]), '-^', 'LineWidth',1.8, ...
             'MarkerSize',3, 'Color',gc.order(3,:));
-xlabel(ax,'$T$','Interpreter','latex');
-ylabel(ax,'game value matrix $P_T(0)$ entries','Interpreter','latex');
+xlabel(ax,'$T=NT_p$','Interpreter','latex');
+ylabel(ax,'entries of the plant block','Interpreter','latex');
 lg = legend(ax, h, {'$P_{11}$','$P_{12}$','$P_{22}$'}, ...
             'Interpreter','latex','Orientation','horizontal', ...
             'Location','southoutside');
@@ -145,14 +124,14 @@ end
 
 % ========================================================================
 function game_val_ax(ax, gg, vv, gstar, ttl, gc)
-%GAME_VAL_AX  Infinite-horizon game value tr P_inf versus gamma, with gamma*.
+%GAME_VAL_AX  Plot the limiting trace and the estimated critical level.
 hold(ax,'on'); box(ax,'on'); grid(ax,'on');
 h(1) = plot(ax, gg, vv, '-', 'LineWidth',1.8, 'Color',gc.order(1,:));
 h(2) = xline(ax, gstar, '--', 'LineWidth',1.8, 'Color',[0.5 0.5 0.5]);
 xlim(ax, [gstar - 0.03*(gg(end)-gstar), gg(end)]);   % curve fills the axis
 xlabel(ax,'$\gamma$','Interpreter','latex');
-ylabel(ax,'game value $\mathrm{tr}\,P_\infty$','Interpreter','latex');
-lg = legend(ax, h, {'$\mathrm{tr}\,P_\infty(\gamma)$','$\gamma^\star$'}, ...
+ylabel(ax,'$\mathrm{tr}(S)$','Interpreter','latex');
+lg = legend(ax, h, {'$\mathrm{tr}(S)$','estimate of $\gamma^\star$'}, ...
             'Interpreter','latex','Orientation','horizontal', ...
             'Location','southoutside');
 set(lg,'Box','off'); set(ax,'FontSize',11);

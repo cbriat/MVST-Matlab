@@ -186,7 +186,15 @@ for k = 2:nt
             Lpath(k) = Lpath(k-1) + sig*dW(1);
         case 'pois'
             % compensated: dL = a(dN - lam dt), so drift -a*lam and jumps +a
-            jump = double(rand(1,nreal) < lam*dt);
+            % Count the arrivals in the step using exponential waiting times.
+            jump = zeros(1,nreal);
+            arrival = -log(rand(1,nreal));
+            active = arrival <= lam*dt;
+            while any(active)
+                jump(active) = jump(active) + 1;
+                arrival(active) = arrival(active) - log(rand(1,nnz(active)));
+                active = arrival <= lam*dt;
+            end
             xs = xs + (A0*xs)*dt - a*lam*(A1*xs)*dt + a*(A1*xs).*jump;
             Lpath(k) = Lpath(k-1) + a*(jump(1) - lam*dt);
     end

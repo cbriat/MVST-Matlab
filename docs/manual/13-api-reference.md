@@ -89,7 +89,7 @@ help line; the continuation is in the function's own help.
 | `mvst_igre_periodic_sd` | Periodic sampled-data control with a state reset. |
 | `mvst_oc_sos` | Optimal control by storage inequalities. |
 | `mvst_oc_sos_modes` | Mode-dependent storage inequalities for optimal control. |
-| `mvst_oc_dwell` | Causal minimum / range dwell-time optimal control of a single-cone linear impulsive system (Chapter "Linear Cost", Section sec:OC:dwell): the timer-dependent forward-Riccati / jump-GRE programs Theorem th:OC:MDT (minimum dwell-time) and Theorem th:OC:RDT (range dwell-time), with the average-cost bounds th:IMP:AC:dwell:MDT / th:IMP:AC:dwell:RDT as a secondary mode. |
+| `mvst_oc_dwell` | Causal control and numerical cost bounds for minimum and range dwell-time. The range test checks the relaxed jump inequality on a grid. Average costs use the limiting jump rate. |
 | `mvst_odecap` | Terminal ODE event: stop when the state norm reaches CAP. |
 
 ### Steering
@@ -103,17 +103,17 @@ help line; the continuation is in the function's own help.
 ### Dissipativity, L2-gain, and games
 | Function | Summary |
 |---|---|
-| `mvst_l2gain` | Class-dispatched L2-gain (thin router over the exact backends). |
+| `mvst_l2gain` | L2-gain estimate with the method selected by system class. |
 | `mvst_l2gain_ct` | Continuous-time L2-gain (H-infinity norm) by bisection. |
 | `mvst_l2gain_ct_mjls` | Finite-horizon estimate of the coupled mean-square gain. |
 | `mvst_l2gain_dt` | Discrete-time L2-gain (H-infinity norm) by exact bisection. |
 | `mvst_l2gain_dt_mjls` | Coupled mean-square l2-gain of a discrete-time MJLS. |
 | `mvst_l2gain_ct_dwell` | Dwell-time-certified L2-gain bound, switched system. |
 | `mvst_l2gain_ct_poisson` | Finite-horizon gain estimate with Poisson jumps. |
-| `mvst_l2gain_sd_hybrid` | Exact hybrid L2-gain, flow disturbance / sampled output. |
+| `mvst_l2gain_sd_hybrid` | Hybrid L2-gain estimate for a sampled output. |
 | `mvst_diss_sos` | SOS dissipativity test for impulsive systems. |
 | `mvst_diss_sos_modes` | Mode-dependent SOS dissipativity test. |
-| `mvst_diss_sos_selftest` | Validation of MVST_DISS_SOS against exact ground truth. |
+| `mvst_diss_sos_selftest` | Gain comparisons and passivity tests for MVST_DISS_SOS. |
 | `mvst_diss_dwell_cert` | MDT dissipativity certificate for a switched system. |
 | `mvst_diss_pT_ct` | Finite-horizon storage matrix versus horizon length. |
 | `mvst_passivity_ct` | Passivity test of a square LTI system by a frequency sweep. |
@@ -136,7 +136,7 @@ help line; the continuation is in the function's own help.
 | `mvst_game_mixed` | Infinite-horizon mixed H2/H-infinity design as a two-player nonzero-sum Nash game (Chapter "Game", prop:game:mixed:verify, eq:game:mixed:GRE). |
 | `mvst_game_nash` | Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system (Chapter "Game", prop:game:nash:verify, eq:game:nash:GRE). |
 | `mvst_game_sd_held` | Periodic HJI-GRE of the held-input sampled-data game. |
-| `mvst_game_gamma_sd_held` | Critical level of the held-input sampled-data game. |
+| `mvst_game_gamma_sd_held` | Estimate the stabilizing level of the held-input game. |
 | `mvst_game_sos` | SOS conditions for state-feedback zero-sum games. |
 | `mvst_game_sos_selftest` | Validation of MVST_GAME_SOS against exact ground truth. |
 

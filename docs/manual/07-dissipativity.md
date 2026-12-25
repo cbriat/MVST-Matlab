@@ -9,129 +9,147 @@ self-contained.
 
 ## Mathematical setting
 
-**The system with a port.** Add a disturbance input `w` and a performance
-output `z` to the matrix-valued system:
+**The system with a port.** Consider the stochastic system with disturbance
+$w$ and performance output $z$ given on flows by
 
 $$
-\mathrm{d}x = (A x + B_w w)\,\mathrm{d}t
-   + \sum_l (A_l x + D_{w,l} w)\,\mathrm{d}W_l ,
+\mathrm{d}x = (A x + B_w w)\mathrm{d}t
+   + \sum_l (A_l x + D_{w,l} w)\mathrm{d}W_l ,
 \qquad
 z = C x + D_w w .
 $$
 
-The toolbox carries `A` (`A0`), the disturbance input `Bw`, the performance
-output `C`, the feedthrough `Dw`, and, when present, the multiplicative and jump
-channels. All second-order information is again carried by the joint
-second-moment matrix `X = X^* >= 0`, and every quantity below is **linear** in
-`X`.
+As in [Systems](02-systems.md), the $W_l$ are independent standard Wiener
+processes. The toolbox fields are `A0`, `Bw`, `Ac`, `Dwc`, `C` and `Dw`.
+Let $\zeta=\operatorname{col}(x,w)$, $X=\mathbb{E}[\zeta\zeta^*]$ and
+$X_1=\mathbb{E}[xx^*]$. At a scheduled jump, $X(t_k^-)$ is formed with
+the pre-jump state and the discrete disturbance at $t_k$.
 
-**The supply rate.** Dissipativity meters the power crossing the `(w,z)` port
-through a quadratic **supply rate**, written compactly as a linear functional of
-`X`:
-
-$$
-\sigma(w,z) = \langle M, X\rangle ,
-\qquad
-M = M^{*} =
-\begin{bmatrix} Q_s & S_s \\ S_s^{*} & R_s \end{bmatrix}
-  (\text{indefinite, in the state/disturbance partition}).
-$$
-
-The decisive modelling choice is that `M` carries **no sign**: the right
-indefinite signature recovers each classical supply. In vector terms
-`sigma(w,z) = [x;w]^* M [x;w]`, and `M` is built from the port weights and the
-output map. Throughout, $\operatorname{He}(N) = N + N^{*}$ (the doubled
-Hermitian-part operator of [Systems](02-systems.md)) and
-$\widetilde C = \begin{bmatrix} C & D_w \end{bmatrix}$ is the **stacked output map**, so that
-$z = \widetilde C [x;w]$.
-
-**The storage and the dissipation inequality.** A **linear storage function**
-is `V(X) = <-P, X>` for a Hermitian `P` (no sign imposed; the sign convention
-`-P` makes the available storage equal to `<-P(0), X_0>`). The system is
-**dissipative** with respect to `M` when stored energy never grows faster than
-the supply delivers, i.e. the dissipation inequality
+**The supply rate.** For a Hermitian matrix $M$ of arbitrary sign, the flow
+supply rate is
 
 $$
-V\big(X(t_1)\big) - V\big(X(t_0)\big)  \le  \int_{t_0}^{t_1} \sigma\,\mathrm{d}t
+\sigma_f=\langle M,X\rangle=\mathbb{E}[\zeta^*M\zeta],
+\qquad M=\begin{bmatrix}Q_s&S_s\\ S_s^*&R_s\end{bmatrix}.
 $$
 
-holds along every admissible trajectory. Differentiating gives the pointwise
-form `d/dt <-P,X> <= <M,X>`.
+The supply at a scheduled jump is $\sigma_k=\langle M_k,X(t_k^-)\rangle$.
+For the matrix-valued system, the same pairings apply to every admissible
+$X\succeq0$ with state block $X_1$.
 
-**The mean-square hybrid `L2 x ell2` gain.** For the disturbance-to-output map,
-the performance measure is the **(mean-square) hybrid `L2 x ell2` gain**: the
-smallest `gamma >= 0` such that
+**The storage and the dissipation inequality.** Along every admissible
+trajectory, a linear storage function satisfies
 
 $$
-\lVert z\rVert_{L_2\times\ell_2} \le \gamma \lVert w\rVert_{L_2\times\ell_2}
+V(t)=\langle -P(t),X_1(t)\rangle,
+\qquad \dot V(t)\le\sigma_f(t),
+\qquad V(t_k^+)-V(t_k^-)\le\sigma_k,
 $$
 
-along every trajectory started from rest (`X_1(0) = 0`), where the hybrid norm
-splits into a flow (`L2`) energy and a jump (`ell2`) energy,
+where the inequalities hold almost everywhere on flows and at every jump,
+respectively. The Hermitian matrix $P$ has no prescribed sign. It is
+Lipschitz on each flow interval and right-continuous with left limits
+at jumps. Hence, for $t\ge s$,
+
+$$
+V(t)-V(s)\le\int_s^t\sigma_f(u)\mathrm{d}u+\sum_{s<t_k\le t}\sigma_k.
+$$
+
+With zero terminal supply, the **available storage** $V_a(s,Y)$ is the
+supremum of the extracted supply (the negative of the right-hand side)
+over all finite horizons and admissible trajectories with $X_1(s)=Y$.
+Infinite-horizon dissipativity means that $V_a(s,Y)$ is finite for every
+$Y\succeq0$. Any linear storage with $S=-P\succeq0$ gives the bound
+$V_a(s,Y)\le\langle S(s),Y\rangle$. Equality need not hold.
+
+**The mean-square hybrid gain.** The gain is the smallest $\gamma\ge0$
+such that
+
+$$
+\lVert z\rVert_{L_2\times\ell_2}\le\gamma\lVert w\rVert_{L_2\times\ell_2}
+$$
+
+for every admissible trajectory with $X_1(0)=0$ and finite input energy.
+For the gain and (S), start at time zero after any initial jump and
+number only subsequent jumps. If no such bound exists, the gain is $+\infty$. For the stochastic system,
 
 $$
 \lVert z\rVert^2_{L_2\times\ell_2}
-   = \mathbb{E}\left[\int_0^\infty  z_c^{*}z_c\,\mathrm{d}t
-     + \sum_{k\ge 1} z_{d,k}^{*}z_{d,k}\right].
+   =\mathbb{E}\left[\int_0^\infty z_c^*z_c\mathrm{d}t
+     +\sum_{k\ge1}z_{d,k}^*z_{d,k}\right],
 $$
 
-For a purely continuous-time system the jump sum is empty and this is the usual
-mean-square `L2` gain, the state-space face of the `H_infinity` norm.
+and similarly for $w$. Absent channels contribute zero. For general
+matrix trajectories the energies are evaluated using the corresponding
+pairings with $X$ on flows and $X(t_k^-)$ at jumps. For a stable
+deterministic continuous-time LTI system, the induced $L_2$-gain of
+the vector system equals the
+$H_\infty$ norm of the transfer matrix. When internal stability is required
+for the stochastic system, we impose mean-square stability. A Hurwitz
+drift matrix alone does not ensure this property.
 
-**The two supplies.** Two indefinite signatures recur:
-
-- **`L2`-gain (bounded real):** `sigma = gamma^2 |w|^2 - |z|^2`, whose supply
-  matrix in the state/disturbance partition is
-
-$$
-M = \begin{bmatrix} 0 & 0 \\ 0 & \gamma^2 I \end{bmatrix} - \widetilde C^{*}\widetilde C
-  = \begin{bmatrix} -C^{*}C & -C^{*}D_w \\ -D_w^{*}C & \gamma^2 I - D_w^{*}D_w \end{bmatrix}.
-$$
-
-  The system is dissipative with this `M` exactly when its `L2`-gain is at most
-  `gamma`.
-
-- **Passivity:** `sigma = 2\Re\langle z, w\rangle`, i.e.
+**The two supplies.** Let $m$ be the dimension of $w$,
+$\widetilde C=\begin{bmatrix}C&D_w\end{bmatrix}$ and
+$\operatorname{He}(N)=N+N^*$. For the bounded-real supply,
 
 $$
-M = \begin{bmatrix} 0 & C^{*} \\ C & \operatorname{He}(D_w) \end{bmatrix}.
+\sigma_f=\mathbb{E}[\gamma^2\lVert w\rVert^2-\lVert z\rVert^2],
+\qquad
+M=\begin{bmatrix}0&0\\0&\gamma^2 I_m\end{bmatrix}-\widetilde C^*\widetilde C.
 $$
 
-  Strict refinements subtract an **input-strict** index `nu I` from the
-  `w`-block and an **output-strict** index `rho` times the output quadratic.
+The jump supply uses the corresponding discrete signals. If there is no
+discrete disturbance, it reduces to $-\mathbb{E}[\lVert z_{d,k}\rVert^2]$. A nonnegative
+linear storage certifies dissipativity and hence the gain bound from rest.
+Proposition 8.6.6 of the book derives dissipativity from the gain bound
+for the matrix-valued system under the decomposition hypothesis (S).
+Each admissible $X$ must decompose into admissible trajectories
+$X=X_0+X_r$, with $X_r$ starting from rest and the supply extracted along
+$X_0$ bounded above by
+$c\lVert X_1(0)\rVert$ uniformly over all trajectories and finite horizons.
 
-**The KYP certificate.** Dissipativity is certified by a storage matrix `P`
-(equivalently `S = -P >= 0`) for which the augmented flow operator is positive
-semidefinite:
+For passivity, $z$ and $w$ have the same dimension and
+
+$$
+\sigma_f=2\operatorname{Re}\mathbb{E}[z^*w],
+\qquad
+M=\begin{bmatrix}0&C^*\\C&\operatorname{He}(D_w)\end{bmatrix}.
+$$
+
+The same formula applies at a jump port. On flows, input and output strictness
+subtract $\nu I_m$ from the disturbance block and
+$\rho\widetilde C^*\widetilde C$ from $M$, respectively.
+
+**The KYP certificate.** For the flow model above and a constant
+$P\preceq0$, the flow inequality is certified by
 
 $$
 \mathcal{C}_M(P) =
 \begin{bmatrix}
   \operatorname{He}(A^{*}P) + \sum_l A_l^{*}P A_l + Q_s &
-  P B_w + \sum_l A_l^{*}P D_{w,l} + S_s \\[2pt]
+  P B_w + \sum_l A_l^{*}P D_{w,l} + S_s \\
   \ast & \sum_l D_{w,l}^{*}P D_{w,l} + R_s
-\end{bmatrix} \succeq 0 ,
+\end{bmatrix} \succeq 0 .
 $$
 
-where the blocks of `M` are **added** according to the chosen supply, matching
-$\mathcal{C}_M = \mathcal{F}^{*}(P) + M$ of the book and the `flow_cM` assembly
-in `mvst_diss_sos`. As a scalar sanity check, take the `L2`-gain supply with no
-feedthrough (`Dw = 0`) and no multiplicative channel: the `(2,2)` block reduces
-to $R_s = \gamma^2$, which is positive, so the certificate can be feasible.
-Writing a minus there would force $-\gamma^2 < 0$ and make the LMI infeasible
-for every `gamma`. For the `L2`-gain supply this is the matrix bounded-real
-lemma; for passivity it is the matrix positive-real (KYP) lemma. **Standing
-assumptions:** `A` Hurwitz
-(mean-square stable) for the gain to be finite; `Q >= 0`, `R > 0` where the
-supply requires them.
+For a time-varying $P\preceq0$, add $\dot P$ to the state block, as in
+`flow_cM` in `mvst_diss_sos`. For a scheduled reset
+$x^+=Jx^-+B_d w_d$, the corresponding jump condition is
+
+$$
+\begin{bmatrix} J & B_d \end{bmatrix}^* P(t_k^+)
+\begin{bmatrix} J & B_d \end{bmatrix}
+-\begin{bmatrix} P(t_k^-)&0\\0&0\end{bmatrix}+M_k\succeq0.
+$$
+
+In the absence of a discrete disturbance, only the state block is needed.
 
 ## Supply-rate convention in the toolbox
 
-`mvst_diss_sos` selects between the two supplies with
-`supply.type = 'l2gain' | 'passivity'`. The `'l2gain'` supply builds the `M`
-above with `gamma` either fixed (`mode = 'feas'`) or minimized
-(`mode = 'gamma'`); the `'passivity'` supply builds the port-power `M`, with the
-strict indices `nu` and `rho` available as fields.
+In `mvst_diss_sos`, set `supply.type` to `'l2gain'`, `'passivity'` or `'qsr'`.
+For `'passivity'`, `nu` and `rho` apply to the flow port. For strictness
+at scheduled jumps as well, specify the quadratic supply with `'qsr'`
+and the jump weights `Qk`, `Sk` and `Rk`.
 
 ## L2-gain: `S.l2gain`
 
@@ -154,6 +172,11 @@ matrices are zero. In particular, `Dwc` may be specified alone.
 The shooting method tests a finite interval of length `res.info.Thoriz`
 (default 60). A finite-horizon estimate need not be an upper bound on
 the infinite-horizon gain.
+
+For a sampled output, `mvst_l2gain_sd_hybrid` checks the pivot after
+each backward jump and on the polynomial interpolant of each integration
+step. The bisection tolerance does not bound the integration error.
+Failure to find a feasible upper bound raises an error.
 
 ## Passivity by frequency sweep: `mvst_passivity_ct`
 
@@ -181,18 +204,23 @@ test and is the recommended entry point.
 
 ## Dissipativity SOS: `mvst_diss_sos`
 
-`mvst_diss_sos(sys, supply, dwell, mode)` solves the dual dissipativity DLMIs as
-a matrix-SOS program in the timer, covering the `L2`-gain and passivity supplies
-and every dwell-time type of the chapter. The storage certificate is the dual
-variable of the chapter (storage matrix `S = -P >= 0`); the routine poses
-`C_M(P) >= 0` on flow (and its jump counterpart at resets) as a matrix sum of
-squares. `mode` is `'gamma'` (the supply level is the free variable, minimized)
-or `'feas'` (only certify feasibility at a fixed level).
+`mvst_diss_sos(sys, supply, dwell, mode)` tests dissipativity for one mode
+by a sum-of-squares program. Pass a structure with `A0`, a mode from
+`mvst_mode`, or a system from `mvst_system` containing one mode.
+Specify the disturbance, output, noise and reset matrices on the mode or
+on the system. If both specify a nonempty value for a field, the values
+must agree. Zero counts as a supplied value. Use `Bw` for the disturbance
+and `B` for the control. For several modes, pass mode-indexed `A0`, a common `Bw` and
+common or mode-dependent `C` directly to `mvst_diss_sos_modes`.
+
+For the L2-gain, `'gamma'` uses bisection. At a fixed supply, `'feas'`
+requires positive common slack and checks the storage `S = -P` and the
+original inequalities numerically. A passive system with zero feedthrough
+can fail this stricter test.
 
 ### L2-gain supply, compared to the exact gain
 
-Under the arbitrary-dwell-time (constant certificate, CT LTI) regime the SOS dual
-reproduces the exact bounded-real gain:
+Compare the estimates from constant storage and Riccati integration with the exact gain.
 
 ```matlab
 A = [-3 0;0 -3]; Bw=[0;1]; C=[0.5 1]; Dw=0.5;
@@ -223,12 +251,11 @@ fprintf('passivity feasible=%d\n', rp.feas);
 passivity feasible=1
 ```
 
-The `dwell` struct extends to `'discrete'`, `'periodic'` (`Tbar`), `'minimum'`
-(`Tbar`), and `'range'` (`[Tmin,Tmax]`), and the system may carry
-state-multiplicative (`Ac`, `Dwc`), Poisson (`Jf`, `lamf`, `Bdf`), and jump
-(`J`, `Bd`, `CJ`, `DJ`) data. The multi-mode variant is `mvst_diss_sos_modes`.
-This routine requires SOSTOOLS and an SDP backend; `S.l2gain` and
-`mvst_passivity_ct` need only base MATLAB.
+Use `Tbar` for `'periodic'` or `'minimum'` and `Tmin` and `Tmax` for `'range'`.
+The `'discrete'` case needs no timer. Pair `Ac` and `Dwc` by channel.
+Missing trailing matrices are zero. Use `Jf`, `lamf` and `Bdf` for Poisson
+resets and `J`, `Bd`, `CJ` and `DJ` for scheduled jumps. The routine
+requires SOSTOOLS and a compatible solver.
 
 ## Worked case study: compare three L2-gain calculations
 
@@ -299,12 +326,23 @@ conclude (`res.regular = false`).
 
 ### `mvst_isp_margin_ct`: input-strict-passivity index
 
-`[nu, P] = mvst_isp_margin_ct(A, Bw, C, Dw, Cc, Dwc, opts)` returns the largest
-`nu` such that the Ito system `dx = (A x + Bw w) dt + sum_l (Cc{l} x + Dwc{l} w)
-dW_l`, `z = C x + Dw w` is dissipative for the supply `He(w'z) - nu |w|^2`, by an
-SOS (constant-certificate) program; `Cc` and `Dwc` are cells (possibly empty).
-Without noise, `nu` equals the minimum over frequency of the smallest
-eigenvalue of `G(jw) + G(jw)'` (the convention shared with `mvst_passivity`).
+`[nu, P] = mvst_isp_margin_ct(A, Bw, C, Dw, Cc, Dwc, opts)` returns a
+numerical lower bound on the largest input passivity index for a square
+port. The routine checks the original inequality for the storage `S = -P`
+and the supply $2w^Tz-\nu w^Tw$.
+The state and output equations are
+$$
+  dx=(Ax+B_w w)dt+\sum_l(C_{c,l}x+D_{wc,l}w)dW_l,
+  \qquad z=Cx+D_w w.
+$$
+The cells `Cc` and `Dwc` use the same channel order. Either cell array may be empty.
+
+If the numerical solve fails and the state diffusion is zero, the routine
+also tests the lossless equations for the drift. With disturbance diffusion
+this additional test requires controllability of `(A,Bw)` and includes
+the diffusion contribution in the input block. Rounding can prevent
+verification of an equality. An error with identifier
+`mvst:isp_margin_ct:unverified` leaves feasibility undecided.
 
 ```matlab
 nu = mvst_isp_margin_ct([-1 0.5;0 -2],[1;0.5],[1 1],2,{},{});
@@ -314,8 +352,8 @@ fprintf('nu=%.4f\n',nu);
 nu=4.0000
 ```
 
-A positive `nu` certifies input strict passivity; `P` (second output) is the
-constant storage certificate.
+A positive `nu` certifies input strict passivity. A nonpositive lower
+bound alone does not exclude it.
 
 ### `mvst_qsr_supply`: quadratic supply contract
 

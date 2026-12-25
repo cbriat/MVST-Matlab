@@ -1,17 +1,9 @@
 %% EX_DISS_POISSON  Dissipativity of a stochastic system with Poissonian jumps.
 %  Computes the mean-square L2-gain and the input-strict-passivity margin.
-%  METHOD.  The mean-square L2-gain gamma* is certified GENERICALLY through the
-%  SOSTOOLS routine MVST_DISS_SOS (dwell type 'arbitrary', supply 'l2gain',
-%  mode 'gamma'): the routine assembles the flow dissipation operator C_M >= 0
-%  of the Dissipativity chapter (eq:diss:bri:poisson), carrying the
-%  state-multiplicative diffusion sum_l C_l^*P C_l, the disturbance channel
-%  D_{w,l} (pivot loading), the Poisson jump-rate term lam (J^*P J - P), and
-%  the Poisson jump-disturbance channel Br1 = D_1 (the reset x^+ = J1 x + D1 w,
-%  loading the cross and pivot blocks) in the flow, and bisects on gamma.  The
-%  previous exact shooting-Riccati value (via the MVST_L2GAIN dispatcher,
-%  routing to MVST_L2GAIN_CT_POISSON) is printed as a cross-check.  Figures: convergence
-%  of the finite-horizon available storage, and gamma* versus the jump rate
-%  lambda (the sweep is recomputed through the same SOS routine).
+%  Compare the finite-horizon Riccati estimate of the gain with
+%  the SOS result. Both tests include the diffusion and the disturbance
+%  acting at Poisson jumps. Use the SOS calculation for the plot of
+%  the gain as a function of the jump rate.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
@@ -27,23 +19,19 @@ C1 = 0.15*eye(2);   Dw1 = [0.1; 0];
 J1 = 1.15*eye(2);   lam = 0.5;   Br1 = [0; 0.2];   % Br1 = jump disturbance D_1
 n = 2;
 
-% ----- mean-square L2-gain: exact stochastic shooting-Riccati authoritative,
-%       SOS cross-check.  (Exact keeps Ch08/Ch11 cross-consistent, both routed
-%       through the same dispatched exact backend MVST_L2GAIN_CT_POISSON.)
+% Mean-square L2-gain estimates
 sysd = struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw,'Ac',C1,'Dwc',Dw1, ...
               'Jf',J1,'lamf',lam,'Bdf',Br1);
-%  The exact value is the shooting
-%  test over a long horizon (1000) with relative bisection tolerance 1e-6, as
-%  in the other Ch08 examples; the dispatched default (horizon 60, tolerance
-%  1e-3) gave 2.0073, 1.2e-2 below the SOS value, and under-estimates the gain.
-gam    = mvst_l2gain_ct_poisson(A,Bw,C,Dw,{C1},{Dw1},{J1},lam,{Br1},1000,1e-6);  % exact (long horizon)
-gamDef = mvst_l2gain(sysd).gamma;                                             % former dispatched default (diagnostic)
+% Use a horizon of 1000 and a relative bisection tolerance of 1e-6.
+% Also report the estimate obtained with the defaults of MVST_L2GAIN.
+gam    = mvst_l2gain_ct_poisson(A,Bw,C,Dw,{C1},{Dw1},{J1},lam,{Br1},1000,1e-6);
+gamDef = mvst_l2gain(sysd).gamma;
 gamSOS = mvst_diss_sos(sysd, struct('type','l2gain'), struct('type','arbitrary'), 'gamma').gamma;
 nu  = isp_margin(A, Bw, C, Dw, C1, Dw1, J1, lam, Br1);
-fprintf('Poisson dissipativity: gamma* %.4f, ISP margin nu %.4f\n', gam, nu);
-fprintf('  [cross-check] exact shooting-Riccati=%.6f  SOS gamma*=%.6f  |diff|=%.2e (rel %.2e)\n', ...
+fprintf('Estimated gain %.6f (horizon 1000), estimated ISP index %.4f (horizon 40)\n', gam, nu);
+fprintf('  Riccati estimate %.6f, SOS estimate %.6f, difference %.2e (relative %.2e)\n', ...
         gam, gamSOS, abs(gam-gamSOS), abs(gam-gamSOS)/gam);
-fprintf('  [diagnostic] dispatched default (horizon 60, tol 1e-3) = %.6f\n', gamDef);
+fprintf('  Default estimate (horizon 60, tolerance 1e-3) %.6f\n', gamDef);
 
 % ----- export data macros to LaTeX -----
 w = mvst_texdata(fullfile(mvst_figdir(),'data','diss_poisson.tex'));
@@ -95,7 +83,7 @@ ylabel(ax2,'mean-square gain $\gamma^\star$','Interpreter','latex');
 set(ax2,'FontSize',11);
 mvst_savepdf(fig2, fullfile(mvst_figdir(),'diss_poisson_rate.pdf'));
 
-% ----- combined 2-up: storage convergence (left) + gain vs rate (right) -----
+% ----- combined 2-up: storage convergence (top) + gain vs rate (bottom) -----
 figc = figure('Color','w','Units','centimeters','Position',[2 2 14 15]);
 tlc = tiledlayout(figc,2,1,'TileSpacing','compact','Padding','compact');
 axc = nexttile(tlc); hold(axc,'on'); box(axc,'on'); grid(axc,'on');
@@ -128,22 +116,20 @@ G = (G+G.')/2; dp = G(:);
 end
 
 function nu = isp_margin(A, Bw, C, Dw, C1, Dw1, J1, lam, Br1)
-% Input-strict-passivity margin: the largest nu < He(Dw) such that the
-% stochastic positive-real Riccati
+% Estimate the input strict passivity index by bisection on nu using
+% the positive-real Riccati equation
 %   -Sdot = A'S + S A + C1'S C1 + lam (J1'S J1 - S)
 %           + v(S)(He(Dw) - nu I - Dw1'S Dw1 - lam Br1'S Br1)^{-1} v(S)',
 %   v(S) = S Bw + C1'S Dw1 + lam J1'S Br1 - C',
-% stays bounded when integrated backward from S(T)=0 (shooting test).  The
-% jump disturbance Br1 loads the passivity pivot exactly as Dw1 does.
+% with S(T)=0 and T=40. The two disturbance terms in the pivot
+% have weights 1 and lam, respectively.
 n = size(A,1); hd = Dw + Dw.';
 lo = 0; hi = hd - 1e-6; Thor = 40; big = 1e6;
     function ok = feas(v)
         Rv = hd - v;
         if min(real(eig((Rv+Rv.')/2))) <= 0; ok = false; return; end
-        % Stop the shooting either on finite escape (norm > big) OR when the
-        % storage-dependent pivot loses positive-definiteness (the Riccati is
-        % diverging): both mark the trial infeasible.  MaxStep bounds the step
-        % count so the integration cannot grind to a halt near the boundary.
+        % Reject trials that stop at a norm or pivot threshold or fail
+        % to reach the horizon within tolerance. MaxStep limits the step size.
         opts = odeset('RelTol',1e-6,'AbsTol',1e-8,'MaxStep',Thor/200, ...
                       'Events',@(s,p) esc_event(p,Rv,big));
         [ss,~,~,~,ie] = ode45(@(s,p) pr_rhs(p,Rv), [0 Thor], zeros(n*n,1), opts);

@@ -10,8 +10,9 @@ function ex_stabz_mjls()
 %  mode-dependent diffusion; the covariance trace is the Monte-Carlo mean of
 %  ||x||^2 over many realizations (open-loop unstable, closed-loop stable).
 
-here = fileparts(mfilename('fullpath'));
-root = fullfile(here,'..');
+%  For the same gains, check periodic sampling at 0.25, 0.5 and 1,
+%  and the common inequality for varying intervals up to 0.5. The
+%  paths and traces below use continuous feedback.
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
 figdir = mvst_figdir();
@@ -28,10 +29,16 @@ K = zeros(m,n,M);
 for i = 1:M
     sys = struct('A0', A(:,:,i), 'B0', B(:,:,i), 'Ac', Bc(:,:,i));
     res = mvst_stabz_sos(sys, struct('type','arbitrary'));
+    assert(res.feas && isfinite(res.slack),'Synthesis failed in mode %d.',i);
     K(:,:,i) = res.Kfun(0);
 end
 Acl = A; for i = 1:M; Acl(:,:,i) = A(:,:,i) + B(:,:,i)*K(:,:,i); end
 radClosed = mjls_rad(Acl, zeros(n,m,M), Bc, Pi, n, M);
+
+assert(radOpen>0 && radClosed<0,'Check the coupled continuous-time generator.');
+assert(isequal(B(:,:,1),B(:,:,2)) && isequal(Bc(:,:,1),Bc(:,:,2)));
+r = stabz_held({A(:,:,1),A(:,:,2)},B(:,:,1),Bc(:,:,1),zeros(n,m), ...
+    [K(:,:,1);K(:,:,2)],Pi);
 
 % ------------------- sample paths + Monte-Carlo covariance ------------------
 T = 5; dt = 2e-3; nshow = 16; nmc = 400; x0 = [1; -1];
@@ -43,7 +50,9 @@ mvst_stabtable(figdir, 'mjls');   %% generated summary-table row
 
 w = mvst_texdata(fullfile(figdir,'data','ex_stabz_mjls.tex'));
 w.num('StabzMjlsOpen', radOpen); w.num('StabzMjlsClosed', radClosed);
-w.mat('StabzMjlsKone', K(:,:,1)); w.mat('StabzMjlsKtwo', K(:,:,2)); w.close();
+w.mat('StabzMjlsKone', K(:,:,1)); w.mat('StabzMjlsKtwo', K(:,:,2));
+w.num('StabzMjlsQuarter',r(1),6); w.num('StabzMjlsHalf',r(2),6);
+w.num('StabzMjlsUnit',r(3),6); w.close();
 fprintf('MJLS stabilization: open abscissa %.4f, closed %.4f\n', radOpen, radClosed);
 end
 

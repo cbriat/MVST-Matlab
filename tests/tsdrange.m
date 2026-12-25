@@ -1,30 +1,9 @@
 classdef tsdrange < matlab.unittest.TestCase
-%TSDRANGE  Tests for the range (aperiodic) sampled-data refresh-gain synthesis
-%   backend MVST_STABZ_SD_RANGE (Stabilization chapter, Proposition
-%   prop:stabz:sdrange scheduled design, Corollary cor:stabz:sdrange:const
-%   constant design, and the dilated/Finsler SLACK constant-gain design with a
-%   period-dependent certificate), on the sampled-data master (double integrator
-%   with the actuated diffusion channel, reused from EX_STABZ_SD).  It verifies:
-%     (1) FEASIBILITY SANITY: at h=0 (the degenerate window = periodic case) the
-%         scheduled and constant programs coincide and are BOTH feasible; at a
-%         representative nonzero window the scheduled program stays feasible.
-%     (2) SCHEDULED >= CONSTANT: the scheduled SOS program tolerates a strictly
-%         wider window than the constant one -- feasible at a representative
-%         window where the constant (frozen-certificate) program is infeasible,
-%         and its critical half-width is >= the constant critical half-width.
-%     (3) MONODROMY CERTIFICATION: the recovered scheduled refresh gain drives
-%         the exact one-period monodromy spectral radius below 1 across the
-%         representative window (independent lifted-space check).
-%     (4) GOLDEN COMPARE: the recovered representative scheduled gain K_J(Tc)
-%         reproduces the frozen golden value in data/ex_stabz_sdrange.tex.
-%     (5-8) SLACK MODE: at h=0 the dilated design is feasible and at least as
-%         good as constant (lossless Finsler at a single period); at a nonzero
-%         window it stays feasible where constant is not (wider tolerance); its
-%         recovered CONSTANT gain drives the exact monodromy radius below 1; and
-%         it reproduces the golden slack gain StabzSdrKslack.
-%
-%   See also MVST_STABZ_SD_RANGE, EX_STABZ_SD, EX_STABZ_SDRANGE, RUN_ALL_TESTS.
-
+%TSDRANGE  Regression checks for periodic and aperiodic held-input designs.
+% The example plant has an unstable drift and actuated diffusion.
+% The 25-period tests below are numerical comparisons for periodic
+% sampling. EX_STABZ_SDRANGE also checks the common quadratic form
+% for arbitrary periods in [0.01,0.49].
     properties (Constant)
         A  = [0 1; 2 0.1];
         B  = [0; 1];
@@ -71,14 +50,18 @@ classdef tsdrange < matlab.unittest.TestCase
             rc = tc.solve(hrep,'constant');
             tc.verifyGreaterThan(rs.slack, tc.tol, ...
                 'scheduled must stay feasible at the representative window.');
-            tc.verifyLessThanOrEqual(rc.slack, tc.tol, ...
-                'constant (frozen certificate) must be infeasible at a nonzero window.');
+            tc.verifyFalse(rc.feas);
+            tc.verifyEmpty(rc.KJ);
+            tc.verifyEmpty(rc.KJfun);
+            tc.verifyTrue(isfield(rc.solverInfo,'numerr'));
         end
 
-        % (3) the recovered scheduled gain certifies by the exact monodromy.
+        % (3) periodic checks for the scheduled gain.
         function scheduledCertifiesMonodromy(tc)
             hrep = 0.2*tc.Tc; Tmin = tc.Tc-hrep; Tmax = tc.Tc+hrep;
             rs = tc.solve(hrep,'scheduled');
+            tc.assertTrue(rs.feas);
+            tc.verifyEmpty(rs.KJ);
             rad = tsdrange.windowRadius(tc.A,tc.B,tc.Ac,tc.B1, rs.KJfun, Tmin, Tmax, false);
             tc.verifyLessThan(rad, 1, ...
                 'recovered scheduled gain must drive the monodromy radius below 1.');
@@ -114,11 +97,13 @@ classdef tsdrange < matlab.unittest.TestCase
             rc = tc.solve(hrep,'constant');
             tc.verifyGreaterThan(rx.slack, tc.tol, ...
                 'slack must stay feasible at the representative window.');
-            tc.verifyLessThanOrEqual(rc.slack, tc.tol, ...
-                'constant (frozen certificate) must be infeasible at a nonzero window.');
+            tc.verifyFalse(rc.feas);
+            tc.verifyEmpty(rc.KJ);
+            tc.verifyEmpty(rc.KJfun);
+            tc.verifyTrue(isfield(rc.solverInfo,'numerr'));
         end
 
-        % (7) the recovered CONSTANT slack gain certifies by the exact monodromy
+        % (7) periodic checks for the gain from the dilated LMI
         %     across the representative window (independent lifted-space check).
         function slackCertifiesMonodromy(tc)
             hrep = 0.2*tc.Tc; Tmin = tc.Tc-hrep; Tmax = tc.Tc+hrep;
@@ -138,6 +123,104 @@ classdef tsdrange < matlab.unittest.TestCase
             K = rx.KJfun(tc.Tc);
             tc.verifyEqual(K(:).', K_gold(:).', 'AbsTol', 5e-3, ...
                 'recovered slack K_J must reproduce the golden value.');
+        end
+        function widerWindow(tc)
+            rs = tc.solve(.225,'scheduled');
+            rx = tc.solve(.225,'slack');
+            tc.assertTrue(rs.feas && rx.feas);
+            tc.verifyEqual(rx.KJfun(rx.Tmin),rx.KJfun(rx.Tmax));
+            tc.verifyGreaterThan(norm(rs.KJfun(rs.Tmin)-rs.KJfun(rs.Tmax)),1e-3);
+        end
+
+        function missingDiffusionMatrix(tc)
+            o = struct('Tmin',.2,'Tmax',.3);
+            for p = {struct('A',1,'Bu',1,'Bc',1), ...
+                     struct('A',1,'Bu',1,'Ac',1), ...
+                     struct('A',1,'Bu',1,'Ac',[],'Bc',1), ...
+                     struct('A',1,'Bu',1,'Ac',1,'Bc',[])}
+                tc.verifyError(@()mvst_stabz_sd_range(p{1},o),'mvst:sdrange:diffusionPair');
+            end
+        end
+
+        function incompatibleDiffusionMatrices(tc)
+            o = struct('Tmin',.2,'Tmax',.3);
+            for pair = {{tc.Ac,cat(3,tc.B1,tc.B1)}, {cat(3,tc.Ac,tc.Ac),tc.B1}, ...
+                        {tc.Ac,tc.B1.'}, {tc.Ac,tc.Ac}, {tc.B1,tc.B1}, ...
+                        {tc.Ac,zeros(2,1,1,2)}, {zeros(2,2,1,2),tc.B1}}
+                p = struct('A',tc.A,'Bu',tc.B,'Ac',pair{1}{1},'Bc',pair{1}{2});
+                tc.verifyError(@()mvst_stabz_sd_range(p,o),'mvst:sdrange:diffusionSize');
+            end
+        end
+
+        function uncontrollableLongIntervals(tc)
+            for T = [1e9 1e10]
+                p = struct('A',1/T,'Bu',0);
+                for mode = {'scheduled','slack','constant'}
+                    o = struct('Tmin',.8*T,'Tmax',T,'deg',1,'mode',mode{1});
+                    r = mvst_stabz_sd_range(p,o);
+                    tc.verifyFalse(r.feas);
+                    tc.verifyEmpty(r.KJ);
+                    tc.verifyEmpty(r.KJfun);
+                end
+            end
+        end
+
+        function rateAndConstantGain(tc)
+            p = struct('A',-1,'Bu',1);
+            o = struct('Tmin',.2,'Tmax',.3,'rho',5);
+            tc.verifyError(@() mvst_stabz_sd_range(p,o),'mvst:stabz:rate');
+            o.rho = 1;
+            o.Tmax = o.Tmin;
+            r = mvst_stabz_sd_range(p,o);
+            tc.assertTrue(r.feas);
+            tc.verifyEqual(r.KJ,r.KJfun(.2),'AbsTol',1e-10);
+        end
+
+        function inputDiffusionPreventsStabilization(tc)
+            % dx = (x+u) dt + u dW gives dE[x^2]/dt = E[x^2]+E[(x+u)^2].
+            o = struct('Tmin',.2,'Tmax',.3);
+            p = struct('A',1,'Bu',1);
+            r = mvst_stabz_sd_range(p,o);
+            tc.assertTrue(r.feas);
+            p.Ac = 0; p.Bc = 1;
+            r = mvst_stabz_sd_range(p,o);
+            tc.verifyFalse(r.feas);
+            tc.verifyEmpty(r.KJ);
+            tc.verifyEmpty(r.KJfun);
+        end
+
+        function explicitZeroDiffusionTerms(tc)
+            o = struct('Tmin',.2,'Tmax',.3);
+            for pair = {{0,.1}, {.1,0}, {cat(3,.1,0),cat(3,0,.1)}}
+                p = struct('A',1,'Bu',1,'Ac',pair{1}{1},'Bc',pair{1}{2});
+                r = mvst_stabz_sd_range(p,o);
+                tc.verifyTrue(r.feas);
+            end
+        end
+
+        function invalidInterval(tc)
+            p = struct('A',tc.A,'Bu',tc.B,'Ac',tc.Ac,'Bc',tc.B1);
+            tc.verifyError(@()mvst_stabz_sd_range(p,struct('Tmin',.2,'Tmax',Inf)), ...
+                'mvst:sdrange:Trange');
+        end
+
+        function requestedMargin(tc)
+            p = struct('A',tc.A,'Bu',tc.B,'Ac',tc.Ac,'Bc',tc.B1);
+            for kind = {'scheduled','slack','constant'}
+                o = struct('Tmin',.25,'Tmax',.25,'mode',kind{1},'slack',1e-4);
+                r = mvst_stabz_sd_range(p,o);
+                tc.assertTrue(r.feas);
+                tc.verifyEqual(r.status,'verified');
+                tc.verifyEqual(r.KJfun(.25),r.KJ,'AbsTol',1e-10);
+            end
+        end
+
+        function noGainForUnmetMargin(tc)
+            p = struct('A',tc.A,'Bu',tc.B,'Ac',tc.Ac,'Bc',tc.B1);
+            r = mvst_stabz_sd_range(p,struct('Tmin',.25,'Tmax',.25,'slack',2));
+            tc.verifyFalse(r.feas);
+            tc.verifyEmpty(r.KJ);
+            tc.verifyEmpty(r.KJfun);
         end
     end
 

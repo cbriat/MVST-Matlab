@@ -2,8 +2,8 @@ classdef tnosdp < matlab.unittest.TestCase
 %TNOSDP  The 'nosdp' (SOSNOSDP) backend agrees with SeDuMi through MVST_SOSSOLVE.
 %   Runs MVST_DISS_SOS with OPTS.solver = 'nosdp' and 'sedumi' on a CT L2-gain
 %   case (the gammas agree with each other and with the exact H-infinity norm),
-%   a feasible passivity case and an infeasible (non-passive) case (the verdicts
-%   agree), plus the status mapping of MVST_SOSSOLVE and the MVST_OPTS guards.
+%   a strictly passive system, a passive system with zero feedthrough and
+%   a nonpassive system, plus the solver status mapping and option checks.
 %   Skipped when SOSTOOLS, sossolve_nosdp or SeDuMi is missing.
 
     methods (TestClassSetup)
@@ -33,8 +33,20 @@ classdef tnosdp < matlab.unittest.TestCase
                 tc.verifyTrue(logical(r.feas), s{1});
             end
         end
-        function passivityInfeasible(tc)
+        function passiveWithoutStrictSlack(tc)
             sys = struct('A0',[0 1;-1 -1],'Bw',[0;1],'C',[0 1],'Dw',0);
+            % S = I_2 certifies passivity with zero input block.
+            H = [sys.A0+sys.A0' sys.Bw-sys.C';sys.Bw'-sys.C 0];
+            tc.verifyEqual(H,diag([0 -2 0]));
+            for s = {'sedumi','nosdp'}
+                r = mvst_diss_sos(sys, struct('type','passivity'), struct('type','arbitrary'), 'feas', struct('solver',s{1}));
+                tc.verifyFalse(logical(r.feas), s{1});
+            end
+        end
+        function nonpassiveWithPositiveFeedthrough(tc)
+            sys = struct('A0',[0 1;-1 -1],'Bw',[0;1],'C',[0 -1],'Dw',0.5);
+            G = sys.Dw+sys.C*((1i*eye(2)-sys.A0)\sys.Bw);
+            tc.verifyLessThan(real(G),0);
             for s = {'sedumi','nosdp'}
                 r = mvst_diss_sos(sys, struct('type','passivity'), struct('type','arbitrary'), 'feas', struct('solver',s{1}));
                 tc.verifyFalse(logical(r.feas), s{1});

@@ -77,7 +77,7 @@ xline(axb, Tstar, ':','Color',gc.onyx,'LineWidth',1.5,'HandleVisibility','off');
 plot(axb, Tstar, radAt, 'o','MarkerSize',7,'MarkerFaceColor',gc.order(3,:), ...
      'MarkerEdgeColor','k','HandleVisibility','off');
 xlabel(axb,'dwell-time $\bar T$','Interpreter','latex');
-ylabel(axb,'two-cycle monodromy spectral radius','Interpreter','latex');
+ylabel(axb,'monodromy radius over one cycle','Interpreter','latex');
 title(axb,sprintf('(b) Second instance, SOS bound %.3f',Tstar), ...
     'Interpreter','latex','FontWeight','normal');
 set(axb,'FontSize',11);

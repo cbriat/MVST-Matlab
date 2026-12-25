@@ -258,9 +258,12 @@ costs are opposite, as expected.
 iteration the periodic HJI Riccati equation of the zero-sum game on a
 sampled-data plant whose control is held between samples of period `Tp`
 (`Dwc` is the optional disturbance-multiplicative noise matrix, `[]` for none).
-`[gstar,lo] = mvst_game_gamma_sd_held(A,Bu,Bw,Q,Ru,Tp,Dwc)` bisects the
-critical level, returning the accepted upper endpoint and the last rejected
-trial. Rejection may also result from lack of convergence.
+`[gstar,lo,out] = mvst_game_gamma_sd_held(A,Bu,Bw,Q,Ru,Tp,Dwc)` estimates
+the stabilizing level by bisection. The accepted level is `gstar` and
+`lo` is the last rejected trial, or zero if all trials passed. The search
+stops at the requested relative width or after 100 bisections. A rejection
+can result from the iteration limit or a small positive pivot. The two
+numbers need not bracket the exact infimum.
 
 ```matlab
 A=[-1 0.5;0 -2]; Bu=[1;0.5]; Bw=[0.3;0.6]; Q=eye(2); Ru=1; Tp=0.2;
@@ -272,6 +275,43 @@ fprintf('gstar=%.4f ok=%d reason=%s Ku=%s\n',gstar,o.ok,o.reason,mat2str(o.Ku,4)
 gstar=0.3839 ok=1 reason=converged Ku=[-0.4623 -0.2479]
 ```
 
-`out.ok` is true when the iteration converged with the Isaacs conditions in
-force; `out.reason` otherwise names the failure (`'escape'`, `'isaacs_flow'`,
-`'isaacs_jump'`, `'blowup'`, `'maxiter'`). `out.Ku` is the sample-time gain.
+The iteration starts at zero and uses complete periods. Each period
+includes the initial sample and excludes the terminal sample. The solver
+scales the state in an eigenbasis of `Q` and checks the relative change of
+the plant block. An extra period gives the jump error `out.jumpRes` in
+the original coordinates. The relative correction `out.correction` is
+computed from the linearization of the period map in scaled coordinates.
+Both relative tests use `tol` (default `1e-10`).
+
+`out.ok` requires convergence, a positive control pivot, a flow pivot
+above the numerical margin and both spectral radii below one. The margin
+for the flow pivot divided by the squared disturbance level is the square
+root of the relative integration tolerance. The state transition with
+zero disturbance gives `out.controlRadius`. The second moment with both
+Riccati gains gives `out.jointRadius`. The sample gain is `out.Ku`.
+These tests do not establish that the maximizing gain attains the value.
+
+On failure, `out.reason` is `'escape'`, `'isaacs_flow'`, `'isaacs_jump'`,
+`'blowup'`, `'maxiter'` or `'verification'`. Near the critical level,
+increase `Nmax` and compare the estimates.
+
+### Games with Poissonian jumps
+
+Supply the reset matrices and rates in `Jc` and `lam`. The optional
+cells `BuJc`, `BwJc` and `Rdc` give the jump control and disturbance
+matrices and the control weights. For each active reset,
+`mvst_game_dre_ct_poisson` checks the strict signs of both diagonal
+blocks at the integration nodes. It raises an error if a check fails or
+the integration stops early.
+
+With zero terminal weight, `mvst_game_gamma_ct_poisson` searches over
+the prescribed horizon. It rejects trials if the matrix norm reaches
+$10^6$ or the norm in scaled coordinates exceeds $10^{12}$. The default
+relative tolerance is $10^{-3}$. Specifying `rtol` also sets the default
+lower margin on the disturbance pivot divided by $\gamma^2$ to $10^{-6}$
+instead of zero. Use `threl` to set this margin explicitly.
+
+The routine returns an accepted level or raises an error if none is found.
+Check `info.converged` for the requested relative width. `info.lo` is the
+last rejected level or zero if there was none. Numerical rejection does
+not prove infeasibility.

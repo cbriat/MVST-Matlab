@@ -1,10 +1,8 @@
 %% EX_STEER_COMBINED  Consolidated constant-coefficient covariance-steering.
-%  Native replacement for the former four-across 2x2 minipage tiling
-%  (fig:steer:mjls): the 1-sigma covariance-steering ellipses for the four
-%  example classes drawn in ONE figure with readable fonts.
+%  Four square panels for Figure 7.4. Each panel uses the same scale
+%  in both directions. The limits can differ from one panel to another.
 %    (a) Markov-jump, (b) sampled-data, (c) switched, (d) Poissonian-jump.
-%  Each class is recomputed by the generic steering wrapper MVST_STEER exactly
-%  as in the per-class EX_STEER_* scripts.  Figure only: writes no data macros.
+%  The combined plot uses separate initial guesses in (a) and (c).
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors(); D = ex_steer_data();
@@ -48,8 +46,7 @@ mvst_savepdf(fig, fullfile(mvst_figdir(),'ex_steer_combined.pdf'));
 
 % ========================================================================
 function [h0,hf] = ell_ax(ax, Sig, X0, Xf, gc)
-%ELL_AX  Draw the 1-sigma steering ellipses into AX (verbatim from
-%  MVST_STEER_ELLIPSE, minus the figure/legend creation).
+%ELL_AX  Draw the covariance ellipses for one steering problem.
 hold(ax,'on'); box(ax,'on'); grid(ax,'on'); axis(ax,'equal');
 th = linspace(0,2*pi,180);
 idx = unique(round(linspace(1,size(Sig,3),14)));
@@ -63,12 +60,13 @@ end
 E0 = ellpts(X0, th); Ef = ellpts(Xf, th);
 h0 = plot(ax, E0(1,:), E0(2,:), '-','LineWidth',2.6,'Color',gc.order(1,:));
 hf = plot(ax, Ef(1,:), Ef(2,:), '-','LineWidth',2.6,'Color',gc.order(2,:));
-% ~5 percent padding (of the larger data span, on every side, so the gap is
-% the same physical length on both axes): no ellipse stroke touches the box.
+% Use symmetric limits with at least five percent of the larger span
+% on each side. Equal units preserve the shape of each ellipse.
 P = [E0, Ef, reshape(EkAll,2,[])];
-pad = 0.05*max(max(P(1,:))-min(P(1,:)), max(P(2,:))-min(P(2,:)));
-xlim(ax, [min(P(1,:))-pad, max(P(1,:))+pad]);
-ylim(ax, [min(P(2,:))-pad, max(P(2,:))+pad]);
+radius = 1.10*max(abs(P(:)));
+xlim(ax, [-radius radius]);
+ylim(ax, [-radius radius]);
+axis(ax,'square');
 xlabel(ax,'$x_1$','Interpreter','latex'); ylabel(ax,'$x_2$','Interpreter','latex');
 set(ax,'FontSize',12);
 end

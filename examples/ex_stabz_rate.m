@@ -1,35 +1,10 @@
-function ex_stabz_rate()
-%EX_STABZ_RATE  Guaranteed-rate (alpha,rho) minimum-dwell-time state-feedback
-%  synthesis for the impulsive system of ex_stabz_sos, Stabilization chapter
-%  (Theorem th:stabz:ratedwell).
-%
-%  Same system:
-%     flow:  dx = (A0 x + B0 u) dt + (A1 x + B1 u) dW1,   A1 = sigma*I,
-%     jump:  x+ = J x,   J = jfac*I   (expansive, uncontrolled).
-%  The (alpha,rho)-shifted synthesis blocks are those of ex_stabz_sos with the
-%  flow (1,1) block gaining +alpha*Y(theta) and the jump (1,1) block scaled to
-%  -rho*Y(1) (COVARIANCE-level rate: X ~ e^{-alpha t} rho^kappa):
-%     Phi_f^a = [ -(1/Tbar) Y' + He(A0 Y + B0 U0) + a Y , (A1 Y+B1 U0)' ;
-%                  A1 Y+B1 U0                          , -Y            ] <= -s I,
-%     Phi_j^r = [ -rho Y(1) , (J Y(1))' ; J Y(1) , -Y(0) ] <= -s I.
-%  alpha is the guaranteed covariance-level flow decay rate of the second moment
-%  and rho<1 the guaranteed per-jump contraction factor.  Because the INPUT-multiplicative
-%  noise B1 (sigma>0 channel) bounds the achievable second-moment decay, the
-%  maximum guaranteed rate alpha*(Tbar) is FINITE; it increases with the
-%  dwell-time Tbar (a longer flow interval buys a larger guaranteed rate against
-%  the fixed expansive jump).
-%
-%  METHOD.  PURE SOSTOOLS MATRIX SUM-OF-SQUARES in the normalized timer
-%  theta = tau/Tbar in [0,1] (Positivstellensatz multiplier theta(1-theta); NO
-%  gridding of the timer).  Feasibility is decided by SLACK MAXIMIZATION.  For
-%  fixed rho, the dwell-time Tbar is SWEPT over scalar values (sweeping the
-%  scalar parameter to draw the curve is allowed; it is not a timer grid), and
-%  at each Tbar the maximum alpha*(Tbar) is found by bisection on the slack
-%  sign.  Solver: SOSTOOLS + SeDuMi.
-
-here = fileparts(mfilename('fullpath'));
-root = fullfile(here,'..');
-% requires mvst_setup (library and solvers on the path)
+function solutions = ex_stabz_rate()
+%EX_STABZ_RATE  Prescribed rate for the system of ex_stabz_sos.
+% Run mvst_setup('examples',true) first. The optional cell array contains
+% the solution at alpha = 0 followed by the nine designs in the figure.
+% The bound on the second moment includes exp(-alpha*t)*rho^kappa.
+% Each jump multiplies the second moment by 1.21.
+% The bisections use a resolution of 0.001 and a slack tolerance of 1e-7.
 gc = mvst_gemcolors(); mvst_latexdefaults();
 figdir = mvst_figdir();
 
@@ -37,62 +12,60 @@ figdir = mvst_figdir();
 A0 = [0 1; 2 0.1];  B0 = [0;1];  sigma = 0.3;  A1 = sigma*eye(2);
 beta = 0.62;  B1 = beta*[0;1];
 jfac = 1.1;   J = jfac*eye(2);
-% Covariance-level rate convention: rho is squared and aCap doubled relative to
-% the former half-rate convention (rho_old=0.95, aCap_old=0.6) so the certified
-% PHYSICAL decay is unchanged (alpha printed doubles, rho printed squares).
-tol = 1e-7;  rho = 0.9025;  aCap = 1.2;
-
-fprintf('\n==== guaranteed-rate (alpha,rho) dwell-time synthesis (SOSTOOLS matrix-SOS in tau) ====\n');
-fprintf('sigma=%g  beta(B1)=%g  J=%g*I  rho=%g\n', sigma, beta, jfac, rho);
-
-% ---------------- rho-feasible minimum dwell-time (alpha = 0) ----------------
-lo = 0.1; hi = 1.5;
-assert(slackval(A0,B0,A1,B1,J,lo,0,rho) <= tol, 'rho-min lower bracket feasible');
-assert(slackval(A0,B0,A1,B1,J,hi,0,rho) >  tol, 'rho-min upper bracket infeasible');
-for it = 1:22
-    mid = 0.5*(lo+hi);
-    if slackval(A0,B0,A1,B1,J,mid,0,rho) > tol, hi = mid; else, lo = mid; end
+tol = 1e-7; rho = 0.9025;
+[c,K] = stabz_limit(A0,B0,sigma,beta);
+cost = log(jfac^2/rho);
+limit = cost/c;
+fprintf('Optimal constant gain [%.8f %.8f], rho %.4f, limiting dwell-time %.9f\n',K,rho,limit);
+solve = @(T,a) stabz_timer(A0,B0,A1,B1,J,T,a,rho,tol);
+lo = 100; hi = 1500;
+assert(solve(lo/1000,0).slack <= tol && solve(hi/1000,0).slack > tol);
+while hi-lo > 1
+    mid = floor((lo+hi)/2);
+    if solve(mid/1000,0).slack > tol, hi = mid; else, lo = mid; end
 end
-TminRho = hi;
-fprintf('rho-feasible minimum dwell-time (alpha=0): Tbar_min(rho) = %.4f\n', TminRho);
-
-% ---------------- alpha*(Tbar) over a sweep of Tbar values -------------------
-Tgrid = linspace(1.05*TminRho, 3.2*TminRho, 9);
-aStar = zeros(size(Tgrid));
+TminRho = hi/1000;
+% Keep the comparison at 0.984 independent of solver tolerances.
+Tgrid = [0.49 0.61 0.735 0.86 0.984 1.11 1.23 1.36 1.48];
+solutions = cell(1,numel(Tgrid)+1);
+solutions{1} = solve(TminRho,0);
+assert(TminRho > limit && solutions{1}.slack > tol);
+fprintf('At alpha=0, Tmin %.3f, slack %.9g\n',TminRho,solutions{1}.slack);
+rates = zeros(size(Tgrid));
 for i = 1:numel(Tgrid)
-    aStar(i) = max_alpha(A0,B0,A1,B1,J,Tgrid(i),rho,tol,aCap);
-    fprintf('   Tbar=%.4f  ->  alpha*=%.4f\n', Tgrid(i), aStar(i));
+    T = Tgrid(i);
+    lo = 0; hi = 1200;
+    assert(solve(T,0).slack > tol && solve(T,hi/1000).slack <= tol);
+    while hi-lo > 1
+        mid = floor((lo+hi)/2);
+        if solve(T,mid/1000).slack > tol, lo = mid; else, hi = mid; end
+    end
+    rates(i) = lo/1000;
+    sol = solve(T,rates(i));
+    assert(sol.slack > tol && rates(i) > 0 && rates(i) < c-cost/T);
+    solutions{i+1} = sol;
+    fprintf('T %.3f, alpha %.3f, limit %.9f, slack %.9g, LMI margin %.9g\n', ...
+        T,rates(i),c-cost/T,sol.slack,sol.margin);
 end
-
-% highlighted representative operating point (middle of the sweep)
-iHi = ceil(numel(Tgrid)/2);
-Tbar_hi = Tgrid(iHi);  alpha_hi = aStar(iHi);
-fprintf('   highlighted point: (alpha=%.3f, rho=%.2f, Tbar=%.3f)\n', alpha_hi, rho, Tbar_hi);
-
-% ---------------- figure ----------------
+iHi = find(Tgrid == 0.984);
+Tbar_hi = Tgrid(iHi); alpha_hi = rates(iHi);
 fig = figure('Color','w','Units','centimeters','Position',[2 2 13 8]);
 ax = axes(fig); hold(ax,'on'); box(ax,'on'); grid(ax,'on');
-plot(ax, Tgrid, aStar, '-o', 'LineWidth',2.0, 'Color',gc.order(1,:), ...
-     'MarkerFaceColor',gc.order(1,:),'MarkerSize',4);
-plot(ax, Tbar_hi, alpha_hi, 'o', 'MarkerSize',9, 'MarkerFaceColor',gc.order(3,:), ...
-     'MarkerEdgeColor','k','HandleVisibility','off');
-xline(ax, TminRho, ':','Color',gc.onyx,'LineWidth',1.5,'HandleVisibility','off');
-% label anchored right of and below the highlighted point (offsets scaled to
-% the axis ranges) so the text clears the increasing curve and the borders
-xl = xlim(ax);  yl = ylim(ax);
-dxl = 0.04*diff(xl);  dyl = -0.06*diff(yl);
-text(ax, Tbar_hi+dxl, alpha_hi+dyl, sprintf('$(\\bar T,\\alpha^\\star)=(%.2f,%.2f)$',Tbar_hi,alpha_hi), ...
-     'Interpreter','latex','FontSize',9, ...
-     'HorizontalAlignment','left','VerticalAlignment','top');
-xlabel(ax,'dwell-time $\bar T$','Interpreter','latex');
-ylabel(ax,'max guaranteed flow rate $\alpha^\star(\bar T)$','Interpreter','latex');
-title(ax,sprintf('Guaranteed-rate synthesis, $\\rho=%.2f$',rho), ...
+T = linspace(limit,max(Tgrid),400);
+plot(ax,T,c-cost./T,'LineWidth',1.8,'Color',gc.order(1,:));
+plot(ax,Tgrid,rates,'o','MarkerSize',6,'Color',gc.order(2,:),'LineWidth',1.3);
+legend(ax,{'Analytical limit','Quadratic SOS'},'Location','northoutside','Orientation','horizontal','Box','off');
+xlabel(ax,'Minimum dwell-time $T_{\min}$','Interpreter','latex');
+ylabel(ax,'Flow rate $\alpha$','Interpreter','latex');
+title(ax,sprintf('Guaranteed-rate synthesis, $\\rho=%.4f$',rho), ...
      'Interpreter','latex','FontWeight','normal');
 mvst_savepdf(fig, fullfile(figdir,'stabz_rate.pdf'));
 
 % ---------------- data macros ----------------
 w = mvst_texdata(fullfile(figdir,'data','stabz_rate.tex'));
-w.num('StabzRateRho', rho);
+w.num('StabzRateRho',rho,4);
+w.num('StabzRateLimit',limit,6);
+w.num('StabzRateAlphaLimit',c-cost/Tbar_hi,6);
 w.num('StabzRateTbar', Tbar_hi);
 w.num('StabzRateAlpha', alpha_hi);
 w.num('StabzRateTminRho', TminRho);
@@ -100,52 +73,4 @@ w.num('StabzRateSigma', sigma);
 w.num('StabzRateJ', jfac);
 w.close();
 fprintf('   wrote stabz_rate.pdf and data/stabz_rate.tex\n');
-end
-
-% =========================================================================
-function a = max_alpha(A0,B0,A1,B1,J,Tbar,rho,tol,aCap)
-%MAX_ALPHA  Largest flow decay rate alpha for which the (alpha,rho)-synthesis
-%  is feasible at dwell-time Tbar (bisection on the slack sign).
-if slackval(A0,B0,A1,B1,J,Tbar,0,rho) <= tol, a = 0; return; end
-lo = 0; hi = aCap;
-if slackval(A0,B0,A1,B1,J,Tbar,hi,rho) > tol, a = hi; return; end   % saturated
-for it = 1:20
-    mid = 0.5*(lo+hi);
-    if slackval(A0,B0,A1,B1,J,Tbar,mid,rho) > tol, lo = mid; else, hi = mid; end
-end
-a = lo;
-end
-
-% =========================================================================
-function s = slackval(A0,B0,A1,B1,J,Tbar,alpha,rho)
-%SLACKVAL  Optimal slack of the (alpha,rho)-synthesis as a PURE SOSTOOLS matrix
-%  sum-of-squares in the normalized timer theta = tau/Tbar in [0,1] (interval
-%  multiplier theta(1-theta)).  Feasible iff s > 0.  Y normalized to Y <= I so
-%  the slack sign is scale-fixed.  Solver: SOSTOOLS + SeDuMi.
-n = size(A0,1);
-pvar th; sl = dpvar('sl');
-prog = sosprogram(th);
-prog = sosdecvar(prog, sl);
-[prog,Y]    = sospolymatrixvar(prog, monomials(th,0:2), [n n], 'symmetric');
-[prog,U]    = sospolymatrixvar(prog, monomials(th,0:2), [1 n]);
-[prog,Sig1] = sospolymatrixvar(prog, monomials(th,0),   [2*n 2*n], 'symmetric');
-[prog,Xi1]  = sospolymatrixvar(prog, monomials(th,0),   [n n], 'symmetric');
-
-Yp = diff(Y,th);
-AY = A0*Y + B0*U;   V = A1*Y + B1*U;
-% covariance-level rate: flow (1,1) block carries +alpha Y, jump block scaled rho
-Phif = [ -(1/Tbar)*Yp + (AY+AY') + alpha*Y , V.' ;
-          V                                 , -Y  ];
-gt = th*(1-th);
-prog = sosmatrixineq(prog, -Phif - sl*eye(2*n) - gt*Sig1);
-prog = sosmatrixineq(prog, Sig1);
-prog = sosmatrixineq(prog, eye(n) - Y - gt*Xi1);
-prog = sosmatrixineq(prog, Xi1);
-Y1 = subs(Y,th,1);  Y0 = subs(Y,th,0);
-Phij = [ -rho*Y1 , (J*Y1).' ; J*Y1 , -Y0 ];
-prog = sosmatrixineq(prog, -Phij - sl*eye(2*n));
-prog = sossetobj(prog, -sl);
-o.solver = 'sedumi';  o.params.fid = 0;
-prog = sossolve(prog, o);
-s = double(sosgetsol(prog, sl));
 end

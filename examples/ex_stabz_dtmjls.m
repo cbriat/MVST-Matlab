@@ -30,6 +30,7 @@ while radClosed >= 1 && rho > 0.15
     for i = 1:M
         sys = struct('A0', A(:,:,i), 'B0', B(:,:,i), 'Ac', Bc(:,:,i));
         res = mvst_stabz_sos(sys, struct('type','discrete','rho',rho));
+        assert(res.feas,'No verified gain returned (%s).',res.status);
         K(:,:,i) = res.Kfun(0);
     end
     Acl = A; for i = 1:M; Acl(:,:,i) = A(:,:,i) + B(:,:,i)*K(:,:,i); end
@@ -37,6 +38,8 @@ while radClosed >= 1 && rho > 0.15
     rho = rho - 0.1;
 end
 
+assert(isfinite(radClosed) && radClosed < 1, ...
+    'The coupled second-moment radius must be strictly less than one.');
 Nstep = 18; nshow = 16; nmc = 400; x0 = [1; -1]; kk = 0:Nstep;
 [Xo, ~,  trO] = sim_dtmjls(A, B, Bc, zeros(m,n,M), P, x0, Nstep, nshow, nmc, 51);
 [Xc, Uc, trC] = sim_dtmjls(A, B, Bc, K,            P, x0, Nstep, nshow, nmc, 51);

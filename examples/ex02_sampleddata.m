@@ -42,6 +42,7 @@ tl = tiledlayout(fig,3,1,'TileSpacing','compact','Padding','compact');
 ax1 = nexttile(tl); hold(ax1,'on'); box(ax1,'on'); grid(ax1,'on');
 plot(ax1, covsim.t, trX1, '-','LineWidth',2.0,'Color',gc.order(1,:));
 ylabel(ax1,'$\mathrm{trace}\ \mathrm{E}[xx^\top]$', 'Interpreter', 'latex');
+ylim(ax1, [0 1.08*max(trX1)]);
 set(ax1,'FontSize',11);
 
 ax2 = nexttile(tl); hold(ax2,'on'); box(ax2,'on'); grid(ax2,'on');

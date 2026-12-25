@@ -47,7 +47,7 @@ hyb = mvst_kyp(sys, struct('domain','hybrid','supply','boundedreal', ...
                'gamma',mono.gamma*1.02,'Tp',Tp,'J',J,'collapsed',true));
 
 fprintf('[ex_kyp] CT bounded-real gamma*=%.5f (%s)\n', br.gamma, br.certifies);
-fprintf('         passivity: LMI feas=%d, FDI holds=%d (%s)\n', pv.feas, pv.fdi, pv.certifies);
+fprintf('         passivity: LMI feas=%s, FDI holds=%s (%s)\n', tf(pv.feas), tf(pv.fdi), pv.certifies);
 fprintf('         hybrid monodromy DT-KYP gamma=%.5f (%s); collapse verdict=%s\n', ...
         mono.gamma, mono.certifies, hyb.certifies);
 
@@ -62,4 +62,12 @@ try
 catch, end
 end
 
-function s = tf(b); if b; s='yes'; else; s='no'; end; end
+function s = tf(b)
+    if isempty(b)
+        s = 'undetermined';
+    elseif b
+        s = 'yes';
+    else
+        s = 'no';
+    end
+end

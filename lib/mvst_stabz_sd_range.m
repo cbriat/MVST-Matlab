@@ -1,159 +1,73 @@
 function res = mvst_stabz_sd_range(sys, opts)
-%MVST_STABZ_SD_RANGE  Aperiodic (range) sampled-data refresh-gain synthesis for
-%  a held-input matrix-valued plant, as a matrix sum-of-squares program in the
-%  timer.  Implements the two range-sampling designs of the Stabilization
-%  chapter (Section sec:stabz:sd:range) at the COVARIANCE level:
+%MVST_STABZ_SD_RANGE  Held-input synthesis on a bounded sampling interval.
+% SYS.A and SYS.Bu are the plant drift and input matrices. Omit both diffusion arrays
+% for a deterministic plant. For q Brownian motions supply both SYS.Ac
+% (n-by-n-by-q) and SYS.Bc (n-by-m-by-q). Page l of each corresponds
+% to the same Brownian motion. Use a zero matrix for an absent term.
+% Supply 0 < opts.Tmin <= opts.Tmax < Inf. The timer starts at zero after
+% each update. The gain acts on [x;u] just before the next update.
 %
-%    'scheduled'  Proposition prop:stabz:sdrange (period-scheduled refresh gain
-%                 K_J(theta), the general range dwell-time synthesis).
-%    'constant'   Corollary cor:stabz:sdrange:const (schedule-free constant
-%                 refresh gain K_J; the flat-certificate convex restriction).
-%    'slack'      Finsler/slack constant-gain synthesis with a PERIOD-DEPENDENT
-%                 certificate (the LPV-paper dilation device): a schedule-free
-%                 constant refresh gain K_J = U G^{-1} carried by a single
-%                 constant slack G and a constant U, while the timer certificate
-%                 Y(theta) stays FREE (period-dependent) across the window.  A
-%                 strict convex tightening of the constant design that lifts its
-%                 frozen-certificate conservatism (see (C) below).
+% opts.mode selects the jump LMI, with J0 = diag(I,0) and BJ = [0;I].
+%   scheduled (default)  Z = J0*Y(theta)+BJ*UJ(theta). Impose
+%     [rho*Y(theta) Z'; Z Y(0)] >= s*I throughout the sampling window.
+%     KJ(theta) = UJ(theta)/Y(theta), where theta is the elapsed period.
+%   constant  Freeze Y at Tmin and use constant UJ in the same block.
+%     When Tmax > Tmin, also impose the flow LMI without the derivative
+%     over the frozen interval. At equality there is no such interval.
+%   slack  Keep Y variable and set Z = J0*Ys+BJ*U with constant Ys,U.
+%     [rho*Y(0) Z; Z' Ys+Ys'-Y(theta)] >= s*I. The gain KJ = U/Ys is
+%     constant. Projection with [I -G], G = J0+BJ*KJ, gives
+%     rho*Y(0)-G*Y(theta)*G' >= s*(I+G*G').
 %
-%  HELD-INPUT LIFT (Section sec:stabz:sd:lift).  The plant carries a
-%  zero-order-held command u.  Adjoining it to the plant state x gives the
-%  lifted state z = col(x,u) of dimension N = n + m, with flow data
-%     tilde A   = [ A   B_u ; 0 0 ],   tilde A_l = [ A_l  B_{u,l} ; 0 0 ],
-%  (the held command does not move between samples, so the lifted flow carries
-%  NO flow gain), and the open controlled reset
-%     z^+ = J_0 z + B_J u_J,   J_0 = [ I_n 0 ; 0 0 ],   B_J = [ 0 ; I_m ],
-%  with jump feedback u_J = K_J z.  All synthesis freedom sits in the single
-%  jump channel (p = 0), pair (J_0, B_J).  This backend builds the lift from the
-%  plant data internally.
+% The non-strict flow LMI includes alpha*Y. Strict decrease at updates
+% suffices for bounded periods. Y <= I fixes the scale. Options include
+% deg (default 4), alpha >= 0 (0), 0 < rho <= 1 (1), slack (0, requested jump margin)
+% and solver (see mvst_sossolve). The objective is s - opts.slack.
 %
-%  SLACK CONVENTION.  The held command has ZERO flow dynamics (its lifted block
-%  is zero), so the flow cannot contract between samples: the flow (and frozen-
-%  tail) LMIs are imposed only as NON-EXPANSIVE (no strict margin) and the whole
-%  decay is carried by the STRICT refresh (jump) LMI.  Feasibility is decided by
-%  maximizing the jump slack s; feasible iff s > 0.  A strict margin on the flow
-%  would be structurally infeasible (the frozen-tail (u,u) block is identically
-%  zero), so this jump-carried decay is mandatory, not a modeling choice.
+% RES.feas requires solver success, objective above 1e-7 and numerical
+% checks of the recovered inequalities on the timer interval. Inspect
+% RES.solverInfo for numerical failures. A failed solve alone does not
+% establish infeasibility. Evaluate RES.KJfun(theta) at the actual period.
+% RES.KJ is empty when the gain may vary with the period. RES.info
+% contains the recovered polynomial matrices in the normalized timer.
 %
-%  THE TWO PROGRAMS (normalized timer th in [0,1]; real timer tau = T th,
-%  real-time derivative Ydot = (dY/dth)/T):
-%
-%   (A) 'scheduled', T = Tmax.  Certificate Y(tau) on [0,Tmax], refresh matrix
-%       U_J(theta) polynomial in theta; the flow LMI holds on (0,Tmax) and the
-%       jump LMI holds for EVERY admissible period theta in [Tmin,Tmax]:
-%         flow:  [ -Ydot+He(tilde A Y) , row_l (tilde A_l Y)^* ;
-%                   *                   , -I_q kron Y            ] <= 0,
-%         jump:  [ -Y(theta) , (J_0 Y(theta)+B_J U_J(theta))^* ;
-%                   *         , -Y(0)                            ] <= -s I.
-%       Recovered gain  K_J(theta) = U_J(theta) Y(theta)^{-1}.
-%
-%   (B) 'constant', T = Tmin.  Certificate Y(tau) on [0,Tmin], FROZEN (Ydot=0)
-%       on the window [Tmin,Tmax] so Y(theta) = Y(Tmin), and a CONSTANT refresh
-%       matrix U_J.  The flow LMI carries the derivative on (0,Tmin); the
-%       frozen-tail flow LMI (derivative deleted) holds on [Tmin,Tmax]; the
-%       single jump LMI closes the window:
-%         flow  (0,Tmin):     [ -Ydot+He(tilde A Y) , row_l (tilde A_l Y)^* ;
-%                                *                   , -I_q kron Y ] <= 0,
-%         frozen [Tmin,Tmax]: [  He(tilde A Y(Tmin)) , row_l (tilde A_l Y(Tmin))^* ;
-%                                *                    , -I_q kron Y(Tmin) ] <= 0,
-%         jump:               [ -Y(Tmin) , (J_0 Y(Tmin)+B_J U_J)^* ;
-%                                *        , -Y(0) ] <= -s I.
-%       Recovered gain  K_J = U_J Y(Tmin)^{-1}  (independent of theta).
-%       (The frozen-tail block is time-invariant for the LTI held-input plant,
-%        so a single LMI covers the whole window.)
-%
-%   (C) 'slack', T = Tmax.  Certificate Y(tau) FREE on [0,Tmax] (period-
-%       dependent, exactly the scheduled certificate), plus ONE CONSTANT square
-%       slack Ys (N x N, NOT symmetric) and a CONSTANT U (m x N).  The flow LMI
-%       is the scheduled one on (0,Tmax); the jump LMI is the author's DILATED
-%       (Finsler) constant-gain family, imposed for EVERY period theta in
-%       [Tmin,Tmax].  With He[W] := W + W^* and Z := J_0 Ys + B_J U (= (J_0 +
-%       B_J K_J) Ys):
-%         jump:  [ -rho Y(0) + He[Z] ,   Z - Ys^*           ;
-%                  (Z - Ys^*)^*       ,   Y(theta) - He[Ys] ] <= -s I.
-%       Recovered CONSTANT gain  K_J = U Ys^{-1}  (independent of theta).
-%
-%       PROVENANCE.  Range/covariance adaptation of the dilated timer-independent
-%       synthesis of Briat, Nonlinear Analysis: Hybrid Systems 41 (2021) 101040,
-%       Theorem 18 (built on the dilated Theorem 7): the two Finsler slacks of
-%       the analysis dilation are collapsed to ONE constant matrix, the whole
-%       block is congruence-transformed by diag(Ys,Ys) (Ys = X^{-1}), and the
-%       gain is recovered through the change of variables U = K_J Ys.
-%
-%       SUFFICIENCY (implication chain; the book states it).  The scheduled jump
-%       block is equivalent, via a Schur complement on its (1,1) block, to the
-%       COVARIANCE jump contraction
-%         (J_0 + B_J K_J) Y(theta) (J_0 + B_J K_J)^* <= rho Y(0)   (all theta).
-%       Pre- and post-multiply the dilated block by [ I , J_cl ] and its adjoint
-%       [ I ; J_cl^* ], where J_cl = J_0 + B_J K_J.  Every slack term telescopes:
-%       the He[Z], the +-Z, and the -+Ys^* / He[Ys] contributions cancel in
-%       pairs (Z = J_cl Ys, so J_cl Ys and Ys^* J_cl^* meet their negatives),
-%       leaving exactly
-%         J_cl Y(theta) J_cl^* - rho Y(0) <= 0,
-%       the covariance contraction, with K_J = U Ys^{-1} read off from Z.  This
-%       is the Finsler DIRECTION (dilated feasibility => original jump LMI).  The
-%       strict margin survives the congruence:
-%         [ I , J_cl ] (block) [ I ; J_cl^* ] <= -s (I + J_cl J_cl^*) <= -s I.
-%       At a SINGLE theta the dilation is LOSSLESS (Finsler equivalence, slack
-%       Ys free), so a degenerate window is no more conservative than mode
-%       'constant'; a POSITIVE window is certified with a period-dependent
-%       Y(theta) yet a genuinely CONSTANT gain, removing the frozen-certificate
-%       conservatism of 'constant'.
-%       NOTE.  The slack enters as He[Ys] in the (2,2) corner and pairs the DATA
-%       map J_0 Ys + B_J U with the transformed certificate.  This exact
-%       arrangement (NOT a naive [ -Y(theta) , * ; * , -G-G^*+Y(0) ] block) is
-%       what makes the slack cancel; the alternative placement does not.
-%
-%  SYS fields (the PLANT data, before lifting):
-%    .A   n x n        plant drift A                       (required)
-%    .Bu  n x m        plant input selector B_u            (required)
-%    .Ac  n x n x q    plant diffusion drift channels A_l  (optional, default none)
-%    .Bc  n x m x q    plant diffusion input selectors B_{u,l} (optional, zeros)
-%
-%  OPTS fields:
-%    .Tmin, .Tmax  sampling-period range, 0 < Tmin <= Tmax   (required)
-%    .mode   'scheduled' | 'constant' | 'slack'               (default 'scheduled')
-%    .deg    timer polynomial degree of Y (and of U_J in the scheduled mode;
-%            U_J is constant in the constant mode; in the slack mode Ys and U
-%            are constant and Y stays degree deg)             (default 4)
-%    .slack  requested strict margin s subtracted on every block (default 0:
-%            the objective then maximizes the achieved slack)
-%    .alpha  covariance-level flow rate: the flow (1,1) block carries +alpha Y
-%            (default 0; base feasibility program needs no rate)
-%    .rho    covariance-level jump contraction: the jump (1,1) block is scaled
-%            by rho (default 1)
-%    .solver SDP backend for SOSTOOLS ('sedumi' (default) | 'sdpt3' | 'mosek' | 'nosdp')
-%
-%  RES fields:
-%    .feas   logical, optimal slack > tol
-%    .slack  optimal slack s (the certified decay margin proxy)
-%    .mode, .Tmin, .Tmax
-%    .KJfun  @(theta) -> refresh gain K_J(theta) (constant/slack ignore theta)
-%    .KJ     representative gain: K_J(Tmin) here for all modes
-%    .info   struct('Y',Y,'UJ',UJ,'T',T,'deg',deg,'N',N,'n',n,'m',m,'th',th);
-%            in the slack mode UJ holds the constant U and .G holds the slack Ys
-%
-%  See also MVST_STABZ_SOS (generic dwell-time synthesis), MVST_SVECBASIS,
-%  MVST_LIFTSYM (used by the callers to certify the recovered gains by the exact
-%  one-period monodromy on the lifted symmetric space).
+% See also EX_STABZ_SDRANGE, MVST_STABZ_SOS.
 
 if nargin < 2; opts = struct(); end
 oo = mvst_opts(opts);
 if ~isfield(sys,'A')  || isempty(sys.A);  error('mvst:sdrange:A','SYS.A required.');  end
 if ~isfield(sys,'Bu') || isempty(sys.Bu); error('mvst:sdrange:Bu','SYS.Bu required.'); end
 A = sys.A; Bu = sys.Bu; n = size(A,1); m = size(Bu,2);
-Ac = getf(sys,'Ac',zeros(n,n,0)); q = size(Ac,3);
-Bc = getf(sys,'Bc',zeros(n,m,q));
-if size(Bc,3) ~= q; Bc = zeros(n,m,q); end
+Ac = getf(sys,'Ac',[]); Bc = getf(sys,'Bc',[]);
+if isempty(Ac) && isempty(Bc)
+    q = 0;
+elseif isempty(Ac) || isempty(Bc)
+    error('mvst:sdrange:diffusionPair', ...
+        'Supply both Ac and Bc. Use zeros(n,n,q) or zeros(n,m,q) for an absent term.');
+else
+    q = size(Ac,3);
+    if ndims(Ac)>3 || ndims(Bc)>3 || size(Ac,1)~=n || size(Ac,2)~=n || ...
+            size(Bc,1)~=n || size(Bc,2)~=m || size(Bc,3)~=q
+        error('mvst:sdrange:diffusionSize', ...
+            'Ac must be n-by-n-by-q and Bc n-by-m-by-q with the same channel count q.');
+    end
+end
 
 Tmin = getf(opts,'Tmin',[]); Tmax = getf(opts,'Tmax',[]);
 if isempty(Tmin) || isempty(Tmax); error('mvst:sdrange:T','OPTS.Tmin and OPTS.Tmax required.'); end
-if ~(Tmin > 0 && Tmax >= Tmin); error('mvst:sdrange:Trange','Need 0 < Tmin <= Tmax.'); end
+if ~(isscalar(Tmin) && isscalar(Tmax) && isfinite(Tmax) && Tmin > 0 && Tmax >= Tmin); error('mvst:sdrange:Trange','Need 0 < Tmin <= Tmax.'); end
 mode  = lower(getf(opts,'mode','scheduled'));
 deg   = getf(opts,'deg',4);
 sreq  = getf(opts,'slack',0);
+if ~(isscalar(sreq) && isfinite(sreq) && sreq >= 0)
+    error('mvst:sdrange:slack','The requested jump margin must be finite and nonnegative.');
+end
 alpha = getf(opts,'alpha',0);
 rho   = getf(opts,'rho',1);
+if ~(isnumeric(alpha) && isreal(alpha) && isscalar(alpha) && isfinite(alpha) && alpha>=0 && ...
+        isnumeric(rho) && isreal(rho) && isscalar(rho) && rho>0 && rho<=1)
+    error('mvst:stabz:rate','Use finite alpha >= 0 and 0 < rho <= 1.');
+end
 tol   = 1e-7;
 
 % ---------------------------------------------------- held-input lift
@@ -186,13 +100,8 @@ end
 gt = th*(1-th);
 sfix = sl + sreq;                     % strict jump margin = optimized slack + request
 
-% Held-input SD convention: the held command has ZERO flow dynamics (its lifted
-% block is zero), so the flow cannot contract; the flow LMI is imposed only as
-% NON-EXPANSIVE (no strict margin) and ALL the decay is carried by the strict
-% refresh (jump) LMI.  This is the persist='jumping' relaxation, mandatory here
-% because the frozen-tail flow block has a zero (u,u) diagonal and cannot be
-% made strictly negative definite.
-
+% The whole decay margin is imposed at jumps. For positive window width
+% the frozen flow block of the constant formulation cannot be strict.
 % ------------------------------------------------------------- flow LMI
 Yp = diff(Y, th);
 Phif = flow_block(tA, tAl, Y, Yp/T, alpha, N, q);
@@ -246,9 +155,11 @@ prog = sosmatrixineq(prog, Xi);
 
 prog = sossetobj(prog, -sl);
 o = mvst_sosopts(oo);
-prog = mvst_sossolve(prog, o);
-
-sval = double(sosgetsol(prog, sl));
+[prog, solverInfo] = mvst_sossolve(prog, o);
+res = struct('mode',mode,'Tmin',Tmin,'Tmax',Tmax,'solverInfo',solverInfo, ...
+    'slack',NaN,'feas',false,'KJ',[],'KJfun',[],'info',struct());
+[ok,res.status,res.slack] = mvst_stabz_solution(prog,solverInfo,sl,tol);
+if ~ok, return; end
 Yv   = sosgetsol(prog, Y);
 if isSlack
     Ysv = sosgetsol(prog, Ys);
@@ -257,23 +168,52 @@ else
     UJv = sosgetsol(prog, UJ);
 end
 
-res.mode  = mode;
-res.Tmin  = Tmin; res.Tmax = Tmax;
-res.slack = sval;
-res.feas  = sval > tol;
 if isConst
     Yend = evalmat(Yv, th, 1, N, N);      % Y(Tmin)
     UJc  = evalmat(UJv, th, 0, m, N);     % constant
-    res.KJfun = @(theta) UJc / Yend;
+    if rcond(Yend) < 1e-12, return; end
+    Kc = UJc / Yend;
+    gain = @(theta) Kc;
 elseif isSlack
     Ysc = evalmat(Ysv, th, 0, N, N);      % constant slack Ys
     Uc  = evalmat(Uv,  th, 0, m, N);      % constant U
+    if rcond(Ysc) < 1e-12, return; end
     Kc  = Uc / Ysc;                       % K_J = U Ys^{-1} (theta-independent)
-    res.KJfun = @(theta) Kc;
+    gain = @(theta) Kc;
 else
-    res.KJfun = @(theta) evalmat(UJv, th, theta/T, m, N) / evalmat(Yv, th, theta/T, N, N);
+    Kc = [];
+    gain = @(theta) evalmat(UJv, th, theta/T, m, N) / evalmat(Yv, th, theta/T, N, N);
 end
-res.KJ   = res.KJfun(Tmin);
+% Check the recovered inequalities before exposing any gain.
+C = mvst_stabz_coefficients(Yv,deg);
+if ~mvst_stabz_positive(C,0,1e-12), return; end
+if isConst || isSlack
+    H = zeros(m,N,deg+1);
+    for k = 1:deg+1, H(:,:,k) = Kc*C(:,:,k); end
+else
+    H = mvst_stabz_coefficients(UJv,deg);
+end
+% In the dilated design the requested margin refers to the dilated
+% jump block. Check that block and the recovered constant gain separately.
+margin = sreq;
+if isSlack
+    G = zeros(2*N,2*N,deg+1);
+    G(:,:,1) = -slack_block(J0,BJ,C(:,:,1),C(:,:,1),Ysc,Uc,rho);
+    for k = 2:deg+1
+        G(N+1:end,N+1:end,k) = -C(:,:,k);
+    end
+    if ~mvst_stabz_positive(G,Tmin/T,sreq+1e-12), return; end
+    margin = 0;
+end
+if ~check_design(C,H,tA,tAl,J0,BJ,T,Tmin,Tmax,isConst,alpha,rho,margin)
+    return
+end
+res.feas = true;
+res.status = 'verified';
+res.KJfun = gain;
+if isConst || isSlack || Tmin == Tmax || deg == 0
+    res.KJ = res.KJfun(Tmin);
+end
 if isSlack
     res.info = struct('Y',Yv,'UJ',Uv,'G',Ysv,'T',T,'deg',deg,'N',N,'n',n,'m',m,'th',th);
 else
@@ -282,6 +222,29 @@ end
 end
 
 % ==========================================================================
+function ok = check_design(C,H,A,noise,J,B,T,Tmin,Tmax,frozen,alpha,rho,margin)
+% Compare the recovered polynomial with the original flow and jump
+% inequalities of the timer-dependent design. C is a polynomial in t/T.
+ok = false;
+n = size(C,1);
+d = size(C,3)-1;
+q = numel(noise);
+F = zeros(n*(q+1),n*(q+1),d+1);
+G = zeros(2*n,2*n,d+1);
+for k = 1:d+1
+    Y = C(:,:,k);
+    F(:,:,k) = -flow_block(A,noise,Y,zeros(n),alpha,n,q);
+    Z = J*Y+B*H(:,:,k);
+    G(:,:,k) = [rho*Y Z.'; Z (k==1)*C(:,:,1)];
+end
+if frozen && Tmax>Tmin && ~mvst_stabz_positive(sum(F,3),0,0), return; end
+for k = 1:d
+    F(1:n,1:n,k) = F(1:n,1:n,k)+(k/T)*C(:,:,k+1);
+end
+if ~mvst_stabz_positive(F,0,0), return; end
+ok = mvst_stabz_positive(G,Tmin/T,margin+1e-12);
+end
+
 function P = flow_block(tA, tAl, Y, Ydot, alpha, N, q)
 % [ -Ydot + He(tilde A Y) + alpha Y , row_l (tilde A_l Y)^* ;
 %    *                              , -I_q kron Y ]   (covariance-level +alpha Y)

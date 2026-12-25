@@ -5,12 +5,70 @@ here. The project follows [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+- Preserve Bwc, Du, Jw, DJu and DJw when importing a single mode
+  with mvst.System.fromstruct. Pass the object directly from S.dissyn
+  to the solver. Reject conflicting data and multiple modes in
+  mvst_dissyn_sos.
+- Distinguish an inconclusive frequency test from a failed inequality
+  in mvst_kyp. Update the examples and the synthesis, dissipativity
+  and game chapters of the manual.
+
+- Check solver status and solution availability before extracting a
+  dissipative controller. Require an accepted upper trial for bisection.
+  On failure return false feasibility, NaN levels and empty gains and
+  certificates. Rescale the upper matrix bound in the timer programs.
+  Check feasibility before using the example results.
+- Check jump dissipation in the original state coordinates. Preserve
+  disturbance diffusion specified by Bwc or Dwc, including channels
+  with no state diffusion. Reject inconsistent aliases.
+
+- Check both jump signs and require integration over the requested
+  horizon in the Poisson game routines. Scale the state weights and
+  report failure if no upper trial passes the numerical tests.
+  The search returns the last rejected level and the convergence flag.
+
+- Scale the held-input game Riccati iteration and check the periodic
+  equation and the joint second moment before accepting a level.
+  The result includes jointRadius and correction. A small state weight
+  could previously cause false convergence and an underestimated gain.
+
+- Preserve disturbance and output data in direct calls to mvst_diss_sos
+  with one mode from mvst_system. Reject conflicting data and multiple
+  modes. Keep unpaired Brownian channels and check reset dimensions.
+- Check the sampled-output pivot within each numerical integration step
+  in mvst_l2gain_sd_hybrid. Raise an error if the upper bound search fails.
+- Check lossless drift equations in mvst_isp_margin_ct when the numerical
+  solve fails and state diffusion is zero. For controllable systems the
+  additional test also allows disturbance diffusion.
+
+- Check the recovered stabilization inequalities in mvst_stabz_sos
+  without allowing a negative eigenvalue in a nonstrict inequality.
+  The discrete-time Markov jump design accounts for all modes.
+- Evaluate scheduled and spontaneous jump gains at the elapsed time
+  using res.KJfun and res.Kffun. The corresponding matrix is empty
+  when the gain may vary. This also applies to the scheduled design
+  in mvst_stabz_sd_range, which checks the recovered inequalities
+  over the sampling interval. Both SOS routines require nonnegative
+  flow rates and jump factors in (0,1].
+- Evaluate the jump cost in mvst_oc_dwell with the returned gain
+  to avoid subtracting two large quadratic forms.
+
 - The `peak`, `e2p` and `h2` calculations include the pre-jump output.
   The dwell-time routines check recovered inequalities and impose the
   integral budget for each admissible length. The static lower bounds for
   `p2p` and `peakfull` require a stable jump-free system. These five measures
   reject unsupported jump inputs. The tests in `tperfverification`
   cover the periodic and dwell-time calculations and system conversions.
+
+- `mvst_oc_dwell` checks the sensitivity of the fixed point and
+  evaluates the returned gains over repeated intervals of minimum
+  length. Check `res.feas` before using the result. The new field
+  `res.status` distinguishes a numerical violation from an
+  inconclusive test. In both cases the two cost estimates are empty.
+
+- `mvst_oc_dwell` evaluates timer-dependent data during integration and
+  gain recovery. Range dwell-time averages use the mean interval under
+  the specified density and allow a single fixed period.
 
 - The continuous-time optimal control solvers include Poisson state
   resets, test the input block and check the integration endpoint.

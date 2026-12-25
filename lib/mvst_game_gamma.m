@@ -5,6 +5,8 @@ function res = mvst_game_gamma(sys, opts)
 %   For a time-varying CT drift, the estimate is finite-horizon only.
 %   For sampled data RES.P is the value just before the sample. RES.info
 %   includes the augmented Pplus, sample control Ku and disturbance gain Kw0.
+%   The field jointRadius gives the second-moment spectral radius with
+%   both Riccati gains. Numerical acceptance does not imply a saddle.
 %   See the individual routines for the tests applied to the other classes.
 %   OUTPUT (uniform):
 %     RES.gammastar  the numerical level returned by the backend;

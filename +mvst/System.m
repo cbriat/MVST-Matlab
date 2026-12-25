@@ -672,7 +672,7 @@ classdef System
                 opts   = struct()       % struct or mvst.Options
             end
             opts = mvst.System.normOpts(opts);
-            res = mvst_dissyn_sos(obj.solverStruct(), supply, dwell, mode, opts);
+            res = mvst_dissyn_sos(obj, supply, dwell, mode, opts);
         end
 
         function res = pos(obj, what, opts)
@@ -1255,8 +1255,12 @@ classdef System
             % Keep the performance fields separate from the input data
             % for positive systems when converting a rich struct.
             if isfield(sys,'Cd') && ~isempty(sys.Cd), md.perfCd = sys.Cd; end
-            % copy jump / reset / dissipativity passthrough (mode-shared)
-            for f = {'J','BJ','Jf','lamf','BJf','Bw','Dwc','C','Dw','Bdf','Bd','CJ','DJ','perfF','Tbar','Td'}
+            fields = {'J','BJ','Jf','lamf','BJf','Bw','Dwc','C','Dw','Bdf','Bd','CJ','DJ','perfF','Tbar','Td'};
+            if size(sys.A0,3) == 1
+                % Keep both diffusion aliases so synthesis can check agreement.
+                fields = [fields, {'Bwc','Du','Jw','DJu','DJw'}];
+            end
+            for f = fields
                 if isfield(sys, f{1}) && ~isempty(sys.(f{1}))
                     md.(f{1}) = sys.(f{1});
                 end

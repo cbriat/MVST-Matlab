@@ -1,16 +1,14 @@
 function ex_stabz_levy()
 %EX_STABZ_LEVY  Diffusion driven by a Levy noise: mean-square state-feedback
 %  stabilization.  Synthesis mirror of the analysis example ex:stab:levy.
-%     dx = (A0 x + B0 u) dt + A1 x dL,   u = K x,
-%  with a Levy noise L of mean rate mu and variance rate c.  The second moment
-%  sees the noise only through (mu,c): effective drift A0 + mu A1 and channel
-%  sqrt(c) A1.  K is obtained by solving the chapter synthesis condition on
-%  that effective diffusion as a matrix sum-of-squares program (arbitrary
-%  dwell-time) through mvst_stabz_sos, with flow channel Ac = sqrt(c) A1.
-%  The sample paths are driven by a compensated-Poisson Levy noise (mu=0,
-%  c = lam*a^2), so the paths are genuine jump paths; the covariance trace is
-%  exact through the lifted effective operator.  Open/closed measure: lifted
-%  effective-flow spectral abscissa.
+%     dx = (A0 x + B0 u) dt + (A1 x + B1 u) dL,   u = K x(t-).
+%  For mean rate mu and variance rate c, the second moment is that of
+%  a diffusion with drift matrices A0 + mu*A1 and B0 + mu*B1 and
+%  diffusion matrices sqrt(c)*A1 and sqrt(c)*B1. We compute K using
+%  mvst_stabz_sos with arbitrary dwell-time.
+%  The Euler scheme uses compensated Poisson increments (mu = 0,
+%  c = lam*a^2 in the example). The trace of the second moment and
+%  the spectral abscissa are computed from the lifted operator.
 
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
@@ -26,18 +24,22 @@ mu = 0;                    % centered Levy driver
 lam = 6; a = sqrt(0.09/lam);   % compensated Poisson: c = lam*a^2 = 0.09
 c = lam*a^2;
 
-Aeff = A0 + mu*A1; Ach = sqrt(c)*A1; Bch = sqrt(c)*B1;
+Aeff = A0 + mu*A1; Beff = B0 + mu*B1;
+Ach = sqrt(c)*A1; Bch = sqrt(c)*B1;
 Mopen   = mvst_liftsym(Aeff, {Ach});
 absOpen = max(real(eig(Mopen)));
 
-sys = struct('A0', Aeff, 'B0', B0, 'Ac', Ach, 'Bc', Bch);
+sys = struct('A0', Aeff, 'B0', Beff, 'Ac', Ach, 'Bc', Bch);
 res = mvst_stabz_sos(sys, struct('type','arbitrary'));
+assert(res.feas,'No verified gain returned (%s).',res.status);
 K   = res.Kfun(0);
-Mcl       = mvst_liftsym(Aeff + B0*K, {Ach + Bch*K});   % control routed into the channel
+Mcl       = mvst_liftsym(Aeff + Beff*K, {Ach + Bch*K});
 absClosed = max(real(eig(Mcl)));
+assert(isfinite(absClosed) && absClosed < 0,'Check closed-loop stability.');
 
 % ------------------- sample paths (compensated-Poisson Levy) ----------------
 T = 4; dt = 2e-3; nreal = 16; x0 = [1; -1];
+% Use A0 and B0 here since dL already includes mu*dt.
 [t, Xo, ~ ] = sim_levy(A0, B0, A1, B1, zeros(m,n), mu, lam, a, x0, T, dt, nreal, 7);
 [~, Xc, Uc] = sim_levy(A0, B0, A1, B1, K,          mu, lam, a, x0, T, dt, nreal, 7);
 

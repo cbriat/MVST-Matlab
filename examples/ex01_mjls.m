@@ -1,9 +1,7 @@
 %% EX01_MJLS  Optimal control of a Markov jump system with diffusion.
-%  Solves the coupled infinite-horizon / average-cost I-GRE for the two-mode
-%  Markov-jump-with-diffusion system, then shows stochastic sample paths of
-%  the state and the optimal control.  The long-term average cost rate is
-%  reported separately in ex_average (fig:ex:average), so it is not replotted
-%  here.
+%  Solves the coupled I-GRE for the two-mode Markov jump diffusion.
+%  The reported average cost rate includes independent additive noise.
+%  The simulated state and control paths omit that noise.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults();

@@ -2,8 +2,8 @@
 %  Solves the periodic-sampling impulsive I-GRE.  The optimal gain K is a
 %  constant matrix (exported).  The dual variable P(tau) is timer-dependent
 %  WITH a jump at each sample; it is plotted over two periods so the jump is
-%  visible.  The long-term average rate rho* is obtained from a forced
-%  steady-state simulation.  Constants are exported to figures/data/.
+%  visible.  RhoSd is the average cost over the first 30 seconds with
+%  additive forcing.  Constants are exported to figures/data/.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults();
@@ -28,7 +28,7 @@ for k = 1:numel(tau)
     Px1u(k)  = P(1,n+1); Px2u(k)  = P(2,n+1); Puu(k)   = P(n+1,n+1);
 end
 
-% long-term average rate via a forced steady-state simulation
+% Average cost over 30 seconds with additive forcing.
 Ab0 = [s.A s.B; zeros(m,n+m)]; Abl = [s.Ac s.Bc; zeros(m,n+m)];
 seg = struct('Acl',Ab0,'Lc',Abl,'W',blkdiag(s.W,zeros(m)),'L',blkdiag(s.Q,s.R));
 Jbar = [eye(n) zeros(n,m); K zeros(m,m)];
@@ -36,7 +36,7 @@ tf = 30; tk = Tbar:Tbar:(tf-1e-9);
 av = mvst_simulate_impulsive(repmat({seg},1,numel(tk)+1), tk, @(X,k) Jbar*X*Jbar.', ...
         blkdiag(s.X0,zeros(m)), tf, struct('npts',24));
 rho = av.runavg(end);
-fprintf('rho* (forced steady state) = %.4f\n', rho);
+fprintf('Average cost over %g seconds with additive forcing = %.4f\n', tf, rho);
 
 % ---- export to LaTeX ----
 w = mvst_texdata(fullfile(mvst_figdir(),'data','ex_sampleddata.tex'));

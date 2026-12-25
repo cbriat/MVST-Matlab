@@ -37,9 +37,11 @@ absOpen = max(real(eig(Mopen)));           % > 0 : mean-square unstable
 % ------------------- chapter synthesis (matrix SOS, SOSTOOLS + SeDuMi) -------
 sys = struct('A0', A0, 'B0', B0, 'Ac', A1, 'Bc', B1);
 res = mvst_stabz_sos(sys, struct('type','arbitrary'));
+assert(res.feas,'No verified gain returned (%s).',res.status);
 K   = res.Kfun(0);
 Mcl       = mvst_liftsym(A0 + B0*K, {A1 + B1*K});   % control routed into the channel
 absClosed = max(real(eig(Mcl)));           % < 0 : mean-square stable
+assert(isfinite(absClosed) && absClosed < 0,'Check closed-loop stability.');
 
 % ------------------- sample paths: open (K=0) and closed --------------------
 md = mvst_mode(A0, B0, eye(n), eye(m), 'Ac', A1, 'Bc', B1, 'X0', eye(n));

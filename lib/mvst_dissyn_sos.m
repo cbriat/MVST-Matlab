@@ -64,7 +64,8 @@ function res = mvst_dissyn_sos(sys, supply, dwell, mode, opts)
 %    .Ac   n x n x q     flow state-multiplicative (Brownian) channels A_l
 %    .Bc   n x mu x q    control selectors B_l  (paired with .Ac; default 0)
 %    .Bwc  n x m x q     disturbance-multiplicative channels B_{w,l}
-%                        (paired with .Ac; default 0)
+%           .Dwc is an alias. Nonempty aliases must agree. Missing
+%           state, control and disturbance noise channels are zero.
 %    .C    pz x n        flow performance output C
 %    .Du   pz x mu       control feedthrough  Du       (default 0)
 %    .Dw   pz x m        disturbance feedthrough Dw    (default 0)
@@ -75,8 +76,10 @@ function res = mvst_dissyn_sos(sys, supply, dwell, mode, opts)
 %    .CJ   pzj x n       jump performance output C_J   (default none)
 %    .DJu  pzj x mu      jump control feedthrough      (default 0)
 %    .DJw  pzj x m       jump disturbance feedthrough  (default 0)
-%  A thin mode/system struct (.A drift, .B input) or an mvst.System is routed
-%  through MVST_TORICH first (A->A0, B->B0, .Ac/.Bc/.J/.BJ passed through).
+%  A single mode may be passed directly, in mvst_system or as an
+%  mvst.System. The fields above may be specified on the mode or
+%  its wrapper. Nonempty values at both levels must agree. This
+%  routine does not solve multiple-mode problems.
 %
 %  SUPPLY:
 %    .type 'l2gain' | 'passivity' | 'qsr'
@@ -108,31 +111,29 @@ function res = mvst_dissyn_sos(sys, supply, dwell, mode, opts)
 %    .feastol  slack threshold for feasibility (default 1e-6, coherent with the
 %              achieved SeDuMi residual so a sub-residual slack is not trusted).
 %    .restol   relative LMI residual tolerance for the post-solve gate (1e-6).
-%    .gaptol   allowed gap of the exact re-analysis over the certified level
+%    .gaptol   allowed gap of the exact re-analysis over the trial level
 %              (default 5e-2: achieved <= gamma*(1+gaptol)).
 %    .epsW,.Rcap  certificate floor / cap (defaults 1e-6 / 1e4).
 %    .stabtol  relative tolerance on the closed-loop lifted abscissa (1e-7).
-%    .ngrid    timer-grid points for the numeric checks (default 11).
+%    .ngrid    timer-grid points for the numeric checks (at least 2, default 11).
 %    .validate master switch for the post-solve validation gate (default true).
 %
-%  POST-SOLVE VALIDATION GATE.  feas=true is NEVER returned on the strength of
-%  the SOS slack alone.  Before returning, the actual certificate and LMI
-%  blocks are recomputed at the RETURNED (W,Y,Y_J) and certified: (a) W is
-%  positive definite on the timer grid; (b) the flow / frozen-tail / jump
-%  blocks satisfy their inequalities to the residual tolerance; (c) the
-%  closed loop is (mean-square) stable (lifted spectral abscissa, arbitrary
-%  case) and (d) for the exact CT l2gain case re-analyses to a gain within
-%  gaptol of the certified level.  A gate failure demotes the level to
-%  infeasible, so the gamma-bisection converges to a genuinely certified
-%  level; if nothing passes, res.feas=false and res.info.gate names the gate.
+%  With validation enabled, also check strict jump dissipation in the
+%  original state coordinates after recovering the gain.
+%  Check the certificate and the synthesis
+%  inequalities numerically. Timer checks use a finite grid. In the
+%  arbitrary case without jumps check the lifted spectral abscissa. For deterministic
+%  continuous-time L2 synthesis without jumps or noise, the independent
+%  gain estimate may exceed the trial level by up to gaptol in relative
+%  terms. Numerical acceptance alone does not establish an exact bound.
 %
-%  ---------------------------------------------------------------------------
 %  RETURNS
-%  ---------------------------------------------------------------------------
-%  RES:
-%    .feas       feasibility flag (common-slack maximization > tol).
-%    .gamma      the returned (or fixed) supply level; aliased .gammastar.
-%    .slack      certified slack margin.
+%    .feas       true if the solver, slack and enabled checks pass.
+%    .gamma      accepted trial level, also returned as .gammastar.
+%    .slack      computed margin.
+%    On failure .gamma and .gammastar are NaN, .K, .KJ, .S and .W are
+%    empty, and .info.gate describes the failure at the last trial.
+%    In gamma mode bisection requires an accepted upper trial.
 %    .K          @(tau) -> flow state-feedback gain K(tau) = Y(tau) W(tau)^{-1}.
 %    .KJ         jump gain K_J (empty when no scheduled jump); a function handle
 %                @(theta) in the 'range' regime (dwell-dependent).
@@ -145,7 +146,7 @@ function res = mvst_dissyn_sos(sys, supply, dwell, mode, opts)
 %  VALIDATION (mvst_dissyn_sos_selftest, run by mvst_dissyn_sos('selftest')):
 %    the synthesized closed loop is re-analysed by the exact backend
 %    MVST_L2GAIN_CT and by the analysis routine MVST_DISS_SOS; the achieved
-%    dissipativity level agrees with the certified one to solver tolerance.
+%    dissipativity level agrees with the returned estimate to the specified tolerance.
 %
 %  See also MVST_DISS_SOS, MVST_GAME_SOS, MVST_DOF_SOS, MVST_STABZ_SOS.
 
@@ -162,12 +163,11 @@ if ischar(sys) && strcmp(sys,'selftest')
 end
 
 opts = fill_opts(opts);
-
-% Thin struct / mvst.System -> rich naming (A->A0, B->B0, channels passed on).
-if ~isstruct(sys) || ~isfield(sys,'A0')
-    if isobject(sys); sys = obj2struct(sys); end
-    if ~isfield(sys,'A0'); sys = mvst_torich(sys); end
+if opts.validate && any(strcmp(dwell.type,{'minimum','periodic','range'}))
+    validateattributes(opts.ngrid,{'numeric'},{'real','finite','scalar','integer','>=',2});
 end
+
+sys = single_mode(sys);
 if ~isfield(sys,'B0') || isempty(sys.B0)
     error('mvst:dissyn:noB0', ...
         'SYS must carry a flow control input .B0 (state-feedback synthesis).');
@@ -184,9 +184,8 @@ switch mode
         res = bisect_gamma(sys, supply, dwell, n, mu, m, opts);
     case 'feas'
         g = getf(supply,'gamma',1);
-        res = solve_once(sys, supply, dwell, n, mu, m, g, true, opts);
+        res = solve_once(sys, supply, dwell, n, mu, m, g, opts);
         res = finish_gains(res, sys, mu, n, dwell);
-        res.gammastar = g;
     otherwise
         error('mvst:dissyn:mode','unknown mode "%s"', mode);
 end
@@ -194,52 +193,40 @@ end
 
 % =========================================================================
 function res = bisect_gamma(sys, supply, dwell, n, mu, m, opts)
-%BISECT_GAMMA  Smallest gamma for which the synthesis DLMIs are SOS-feasible
-%   AND pass the post-solve validation gate.  Feasibility is decided by slack
-%   maximization (robust near the boundary) FOLLOWED by numeric certification
-%   (validate_solution): a level is accepted only if the returned certificate
-%   is genuinely positive definite, satisfies the LMIs at the returned point,
-%   yields a stable closed loop, and (for the exact CT case) re-analyses to a
-%   gain no larger than the certified level.  A gate failure at a level marks
-%   that level infeasible, so the bisection converges to a CERTIFIED gamma.
+%BISECT_GAMMA  Keep the last accepted level and its validated variables.
 if ~strcmp(supply.type,'l2gain')
     error('mvst:dissyn:gammamode','gamma mode requires the l2gain supply.');
 end
 lo = norm(sys.Dw) + 1e-4;
 hi = max(2*lo, 1);
-Rbest = []; grow = 0;
-while true
-    r = solve_once(sys, supply, dwell, n, mu, m, hi, true, opts);
-    if r.feas; Rbest = r; break; end
-    hi = 2*hi; grow = grow + 1;
-    if grow > 30; break; end
+for grow = 0:30
+    res = solve_once(sys, supply, dwell, n, mu, m, hi, opts);
+    if res.feas, break; end
+    hi = 2*hi;
+end
+if ~res.feas
+    res.info.gate.reason = ['No upper trial passed. Last trial: ' res.info.gate.reason];
+    return
 end
 for it = 1:26
     mid = 0.5*(lo + hi);
-    r = solve_once(sys, supply, dwell, n, mu, m, mid, true, opts);
-    if r.feas; hi = mid; Rbest = r; else; lo = mid; end
+    r = solve_once(sys, supply, dwell, n, mu, m, mid, opts);
+    if r.feas
+        hi = mid;
+        res = r;
+    else
+        lo = mid;
+    end
 end
-res = Rbest;
-if isempty(res)
-    res = solve_once(sys, supply, dwell, n, mu, m, hi, false, opts);
-end
-res.gamma = hi; res.gammastar = hi;
 res = finish_gains(res, sys, mu, n, dwell);
 end
 
-% =========================================================================
-function res = solve_once(sys, supply, dwell, n, mu, m, gam, useSlackObj, opts)
-%SOLVE_ONCE  Build and solve the synthesis program at a fixed supply level,
-%   THEN certify the returned solution numerically (validate_solution).  The
-%   SOS slack decision variable alone is NOT trusted: on ill-conditioned
-%   instances SeDuMi can report a positive slack while returning an indefinite
-%   certificate and an LMI residual well above the slack, which previously let
-%   a destabilizing gain slip through.  A returned feas=true now REQUIRES both
-%   a positive slack (> opts.feastol) and a clean validation gate.
+function res = solve_once(sys, supply, dwell, n, mu, m, gam, opts)
+%SOLVE_ONCE  Maximize the slack and check the returned variables.
 tol    = opts.feastol;  % slack threshold, coherent with the residual tolerance
 Rcap   = opts.Rcap;     % certificate cap 0 < epsW I <= W <= Rcap I
-margin = opts.feastol;
 epsW   = opts.epsW;
+validateattributes(Rcap,{'numeric'},{'real','finite','scalar','positive'});
 alpha  = getf(dwell,'alpha',0);
 [Pf, Pj] = port_weights(supply, sys, gam, m);   % flow/jump port-weight data
 
@@ -261,7 +248,7 @@ mons = monomials(th, 0:deg);
 YJ = zeros(mu,n);
 if needJump; [prog, YJ] = sospolymatrixvar(prog, mons, [mu n]); end
 gt = th*(1-th);
-if useSlackObj; slk = sl; else; slk = margin; end
+slk = sl;
 
 % -------------------------------------------------------------- flow condition
 Wdot = diff(W, th)/T;
@@ -306,49 +293,63 @@ if isTimer
     [prog, Xlo] = sospolymatrixvar(prog, monomials(th,0:2*deg), [n n], 'symmetric');
     prog = matsos(prog, W - epsW*eye(n) - gt*Xlo);   prog = matsos(prog, Xlo);
     [prog, Xhi] = sospolymatrixvar(prog, monomials(th,0:2*deg), [n n], 'symmetric');
-    prog = matsos(prog, Rcap*eye(n) - W - gt*Xhi);   prog = matsos(prog, Xhi);
+    % Divide the upper bound by Rcap and scale its free SOS multiplier
+    % accordingly. This keeps the identity coefficient of order one.
+    prog = matsos(prog, eye(n) - W/Rcap - gt*Xhi);   prog = matsos(prog, Xhi);
 else
     prog = matsos(prog, W - epsW*eye(n));
     prog = matsos(prog, Rcap*eye(n) - W);
 end
 
-if useSlackObj; prog = sossetobj(prog, -sl); end
+prog = sossetobj(prog, -sl);
 o = mvst_sosopts(mvst_opts(opts, true, 'sos'));
 [prog, info] = mvst_sossolve(prog, o);
 
-Wv = sosgetsol(prog, W);  Yv = sosgetsol(prog, Y);
-YJv = zeros(mu,n); if needJump; YJv = sosgetsol(prog, YJ); end
-if useSlackObj
-    sval = double(sosgetsol(prog, sl));
-    feas = sval > tol;
-else
-    sval = margin;
-    feas = (info.pinf == 0 && info.dinf == 0 && info.numerr < 2);
-end
-
-res.type  = dwell.type;
-res.slack = sval;
-res.feas  = feas;
-res.gamma = gam;
-res.info  = struct('W',Wv,'Y',Yv,'YJ',YJv,'T',T,'deg',deg, ...
-                   'alpha',alpha,'needJump',needJump,'solverinfo',info);
-
-% ---------------- POST-SOLVE VALIDATION GATE -----------------------------
-% Never return feas=true on the strength of the SOS slack alone.  Recompute
-% the actual certificate and LMI blocks at the RETURNED (W,Y,Y_J) and certify
-% them; on any failure demote the level to infeasible (the bisection then
-% converges to a genuinely certified gamma) and record which gate failed.
-res.info.gate = struct('ok',true,'reason','not-run');
-if feas && opts.validate
-    [gok, ginfo] = validate_solution(res, sys, supply, dwell, n, mu, m, gam, opts);
-    res.info.gate = ginfo;
-    if ~gok
-        res.feas = false;
+% A failed backend can leave solinfo empty. Check before extraction.
+res = struct('type',dwell.type,'slack',NaN,'feas',false,'gamma',NaN, ...
+    'gammastar',NaN,'K',[],'KJ',[],'S',[],'W',[]);
+res.info = struct('W',[],'Y',[],'YJ',[],'T',T,'deg',deg,'alpha',alpha, ...
+    'needJump',needJump,'solverinfo',info);
+res.info.gate = struct('ok',false,'gate','solver','gam',gam, ...
+    'reason','The solver did not return a usable solution.');
+if ~isstruct(info) || ~isscalar(info), return; end
+for name = {'pinf','dinf','numerr'}
+    v = getf(info,name{1},[]);
+    if ~(isnumeric(v) || islogical(v)) || ~isreal(v) || ~isscalar(v) || ~isfinite(v)
+        return
     end
 end
+if info.pinf~=0 || info.dinf~=0 || ~ismember(info.numerr,[0 1]), return; end
+if ~isfield(prog,'solinfo') || ~isfield(prog.solinfo,'RRx'), return; end
+x = prog.solinfo.RRx;
+if ~isnumeric(x) || ~isreal(x) || ~isvector(x) || isempty(x) || ...
+        numel(x)<numel(prog.decvartable) || ~all(isfinite(x(:)))
+    return
+end
+res.slack = double(sosgetsol(prog, sl));
+if ~isfinite(res.slack) || res.slack<=tol
+    res.info.gate.gate = 'slack';
+    res.info.gate.reason = 'No finite slack above the requested tolerance.';
+    return
+end
+res.info.W = sosgetsol(prog, W);
+res.info.Y = sosgetsol(prog, Y);
+res.info.YJ = zeros(mu,n);
+if needJump, res.info.YJ = sosgetsol(prog, YJ); end
+if opts.validate
+    [ok, res.info.gate] = validate_solution(res, sys, supply, dwell, n, mu, m, gam, opts);
+    if ~ok
+        res.info.W = []; res.info.Y = []; res.info.YJ = [];
+        return
+    end
+else
+    res.info.gate = struct('ok',true,'gate','','gam',gam,'reason','not-run');
+end
+res.feas = true;
+res.gamma = gam;
+res.gammastar = gam;
 end
 
-% =========================================================================
 function opts = fill_opts(opts)
 %FILL_OPTS  Documented defaults for the solver / validation tolerances.
 %   .feastol  slack threshold deciding feasibility (default 1e-6).  Coherent
@@ -356,14 +357,14 @@ function opts = fill_opts(opts)
 %             solver residual is noise, so the threshold is not set tighter.
 %   .restol   LMI residual tolerance for the numeric gate (default 1e-6),
 %             applied RELATIVE to the block norm at each grid point.
-%   .gaptol   allowed gap of the exact re-analysis over the certified level
+%   .gaptol   allowed gap of the exact re-analysis over the trial level
 %             (default 5e-2): achieved <= gamma*(1+gaptol).
 %   .epsW     certificate floor 0 < epsW I <= W (default 1e-6); the PD gate
 %             requires min eig(W) >= epsW/2 on the timer grid.
 %   .Rcap     certificate cap W <= Rcap I (default 1e4).
 %   .stabtol  relative tolerance on the closed-loop lifted spectral abscissa
 %             (default 1e-7): abscissa must be < stabtol*max(1,||M||).
-%   .ngrid    number of timer-grid points for the numeric checks (default 11).
+%   .ngrid    number of timer-grid points for the numeric checks (at least 2, default 11).
 %   .validate master switch for the post-solve gate (default true).
 d = struct('feastol',1e-6,'restol',1e-6,'gaptol',5e-2,'epsW',1e-6, ...
            'Rcap',1e4,'stabtol',1e-7,'ngrid',11,'validate',true);
@@ -386,11 +387,8 @@ function [ok, gi] = validate_solution(res, sys, supply, dwell, n, mu, m, gam, op
 %     (c) closed-loop stability    for the CT LTI / SDE 'arbitrary' case the
 %                                  lifted operator He(Acl X)+sum Ccl_l X Ccl_l'
 %                                  (mvst_liftsym) must be Hurwitz.  For the
-%                                  timer-varying dwell regimes the DLMI gates
-%                                  (a)+(b), holding at the returned certificate
-%                                  across the grid, ARE the stability/
-%                                  dissipativity certificate (an independent
-%                                  monodromy is not recomputed);
+%                                  timer programs the tests are numerical
+%                                  checks on a grid.
 %     (d) exact re-analysis        for l2gain + pure-CT 'arbitrary' the closed
 %                                  loop is re-analysed by mvst_l2gain_ct and
 %                                  the achieved gain must be <= gam*(1+gaptol).
@@ -443,19 +441,16 @@ if needJump
     switch dwell.type
         case 'arbitrary'
             Wm = symm(evalmat(Wv,th,0,n,n)); YJk = evalmat(YJv,th,0,mu,n);
-            Dj = symm(jump_block(sys, Wm, Wm, YJk, Pj, n, mu));
-            [ok,gi] = check_le(Dj, restol, 'jump-LMI', 0, gi); if ~ok; return; end
+            [ok,gi] = check_jump(sys,Wm,Wm,YJk,Pj,n,mu,epsW,restol,0,gi); if ~ok; return; end
         case {'periodic','minimum'}
             Wm = symm(evalmat(Wv,th,1,n,n)); Wp = symm(evalmat(Wv,th,0,n,n));
             YJk = evalmat(YJv,th,1,mu,n);
-            Dj = symm(jump_block(sys, Wm, Wp, YJk, Pj, n, mu));
-            [ok,gi] = check_le(Dj, restol, 'jump-LMI', T, gi); if ~ok; return; end
+            [ok,gi] = check_jump(sys,Wm,Wp,YJk,Pj,n,mu,epsW,restol,T,gi); if ~ok; return; end
         case 'range'
             Wp = symm(evalmat(Wv,th,0,n,n));
             for tj = linspace(dwell.Tmin/T, dwell.Tmax/T, opts.ngrid)
                 Wm = symm(evalmat(Wv,th,tj,n,n)); YJk = evalmat(YJv,th,tj,mu,n);
-                Dj = symm(jump_block(sys, Wm, Wp, YJk, Pj, n, mu));
-                [ok,gi] = check_le(Dj, restol, 'jump-LMI', tj*T, gi);
+                [ok,gi] = check_jump(sys,Wm,Wp,YJk,Pj,n,mu,epsW,restol,tj*T,gi);
                 if ~ok; return; end
             end
     end
@@ -502,6 +497,48 @@ end
 end
 
 % -------------------------------------------------------------------------
+function [ok,gi] = check_jump(sys,Wm,Wp,YJ,Pj,n,mu,epsW,tol,tau,gi)
+% The range of jump times need not use the same grid as the flow.
+if any(~isfinite([Wm(:);Wp(:)]))
+    [ok,gi] = fail(gi,'certificate-PD','Nonfinite jump storage.');
+    return;
+end
+ew = min([eig(Wm);eig(Wp)]);
+gi.mineigW = min(gi.mineigW,ew);
+if ew <= 0 || ew < epsW/2
+    [ok,gi] = fail(gi,'certificate-PD', ...
+        sprintf('Inverse storage failed the jump test at timer %.6g.',tau));
+    return;
+end
+gi.condW = max([gi.condW,cond(Wm),cond(Wp)]);
+D = symm(jump_block(sys,Wm,Wp,YJ,Pj,n,mu));
+[ok,gi] = check_le(D,tol,'jump-LMI',tau,gi);
+if ~ok, return; end
+% A small violation in inverse storage coordinates can mask a large
+% violation after recovering the gain. Test the original strict inequality.
+md = size(sys.Jw,2);
+K = YJ/Wm;
+G = [sys.CJ+sys.DJu*K, sys.DJw];
+L = [zeros(md,n),eye(md)];
+M = -G.'*Pj.Pi1*G - L.'*Pj.Pi3*L;
+B = G.'*Pj.Pi2*L;
+M = M-B-B.';
+M(1:n,1:n) = M(1:n,1:n) - (Wm\eye(n));
+for k = 1:size(sys.J,3)
+    R = [sys.J(:,:,k)+sys.BJ(:,:,k)*K, sys.Jw(:,:,k)];
+    M = M + R.'*(Wp\R);
+end
+if all(isfinite(M(:)))
+    [~,flag] = chol(-symm(M));
+else
+    flag = 1;
+end
+if flag
+    [ok,gi] = fail(gi,'jump-dissipation', ...
+        sprintf('Strict jump dissipation failed at timer %.6g.',tau));
+end
+end
+
 function [ok,gi] = check_le(B, restol, gatename, tau, gi)
 %CHECK_LE  Certify B <= 0 numerically: max eig(B) <= restol*max(1,||B||).
 lam = max(eig(B));
@@ -601,7 +638,7 @@ Pf  = one_port(supply, gam, m, pz);
 pzj = size(sys.CJ,1);
 md  = size(sys.Jw,2);
 if pzj == 0 && md == 0
-    Pj = struct('Pi2', zeros(0,0), 'Pi3', zeros(0,0), 'N', zeros(0,0), 'nu', 0);
+    Pj = struct('Pi1',zeros(0,0),'Pi2', zeros(0,0), 'Pi3', zeros(0,0), 'N', zeros(0,0), 'nu', 0);
 else
     Pj = one_port(supply, gam, md, pzj, 'jump');
 end
@@ -613,6 +650,7 @@ if nargin < 5; qwhere = 'flow'; end
 nu_isp = getf(supply,'nu',0);  rho = getf(supply,'rho',0);
 switch supply.type
     case 'l2gain'
+        Pp.Pi1 = -eye(pz);
         Pp.Pi2 = zeros(pz, m);
         Pp.Pi3 = gam^2*eye(m);
         Pp.N   = eye(pz);        Pp.nu = pz;      % -Pi1 = I_pz = N^*N
@@ -621,6 +659,7 @@ switch supply.type
             error('mvst:dissyn:passdim', ...
                 'passivity requires pz = m (got pz=%d, m=%d).', pz, m);
         end
+        Pp.Pi1 = -rho*eye(m);
         Pp.Pi2 = eye(m);
         Pp.Pi3 = -nu_isp*eye(m);
         if rho > 0                                % OSP: -Pi1 = rho I = N^*N
@@ -640,7 +679,7 @@ switch supply.type
                  'got lambda_max(Q) = %g.'], max(dd));
         end
         act = dd < -tolq;
-        Pp.Pi2 = Ss;  Pp.Pi3 = Rs;
+        Pp.Pi1 = Qs;  Pp.Pi2 = Ss;  Pp.Pi3 = Rs;
         Pp.N   = diag(sqrt(-dd(act)))*V(:,act)';  Pp.nu = nnz(act);
     otherwise
         error('mvst:dissyn:supply','unknown supply "%s"', supply.type);
@@ -650,7 +689,7 @@ end
 % =========================================================================
 function res = finish_gains(res, sys, mu, n, dwell)
 %FINISH_GAINS  Attach the recovered gains K = Y W^{-1}, K_J = Y_J (W^-)^{-1}.
-if ~isfield(res,'info') || ~isfield(res.info,'W')
+if ~res.feas
     res.K = []; res.KJ = []; res.S = []; res.W = []; return;
 end
 Wv = res.info.W; Yv = res.info.Y; YJv = res.info.YJ; T = res.info.T;
@@ -715,9 +754,90 @@ function tf = isequal_id(J)
 tf = (size(J,3) == 1) && isequal(J(:,:,1), eye(size(J,1)));
 end
 
+function sys = single_mode(sys)
+% Convert locally so that mode-specific synthesis data reach the solver.
+if isobject(sys), sys = obj2struct(sys); end
+if ~isstruct(sys) || ~isscalar(sys)
+    error('mvst:dissyn:singleMode','Expected a single mode or system.');
+end
+if isfield(sys,'modes')
+    if ~iscell(sys.modes) || numel(sys.modes)~=1
+        error('mvst:dissyn:singleMode','Synthesis requires exactly one mode.');
+    end
+    md = sys.modes{1};
+    if ~isstruct(md) || ~isscalar(md) || isfield(md,'modes')
+        error('mvst:dissyn:singleMode','Expected one mode struct.');
+    end
+else
+    md = struct();
+end
+% Collect both naming conventions before applying defaults.
+for field = {'A0','B0','Ac','Bc','Bw','C','Du','Dw','J','BJ','Jw','CJ','DJu','DJw'}
+    key = field{1};
+    a = getf(sys,key,[]);
+    b = getf(md,key,[]);
+    if ismember(key,{'A0','B0'})
+        a = same_field(a,getf(sys,key(1),[]),key);
+        b = same_field(b,getf(md,key(1),[]),key);
+    elseif ismember(key,{'Ac','Bc'})
+        a = channel_array(a);
+        b = channel_array(b);
+    end
+    value = same_field(a,b,key);
+    if ~isempty(value), sys.(key) = value; end
+end
+sys.Bwc = merge_noise(disturbance_noise(sys),disturbance_noise(md));
+if ~isfield(sys,'A0') || isempty(sys.A0)
+    error('mvst:dissyn:singleMode','Missing flow drift A or A0.');
+end
+if ~ismatrix(sys.A0) || ~ismatrix(getf(sys,'B0',[]))
+    error('mvst:dissyn:singleMode','Synthesis requires a single drift and control matrix.');
+end
+end
+
+function x = same_field(x,y,name)
+if isempty(x)
+    x = y;
+elseif ~isempty(y) && ~isequal(x,y)
+    error('mvst:dissyn:modeConflict','Conflicting values of %s.',name);
+end
+end
+
+function x = channel_array(x)
+if iscell(x)
+    for k = 1:numel(x)
+        if isempty(x{k}) || ~ismatrix(x{k})
+            error('mvst:dissyn:noiseSize','Each cell must contain a nonempty channel matrix.');
+        end
+    end
+    x = cat(3,x{:});
+end
+end
+
+function x = disturbance_noise(sys)
+x = merge_noise(channel_array(getf(sys,'Bwc',[])),channel_array(getf(sys,'Dwc',[])));
+end
+
+function x = merge_noise(x,y)
+if isempty(x)
+    x = y;
+elseif ~isempty(y) && ~isequal(x,y)
+    error('mvst:dissyn:noiseConflict','Bwc and Dwc must specify the same channels.');
+end
+end
+
+function x = pad_noise(x,n,m,q)
+if ~isnumeric(x) || ~isreal(x) || ndims(x)>3 || size(x,1)~=n || ...
+        size(x,2)~=m || ~all(isfinite(x(:)))
+    error('mvst:dissyn:noiseSize','Incompatible or nonfinite Brownian channel data.');
+end
+if size(x,3)<q, x(:,:,size(x,3)+1:q) = 0; end
+end
+
 function m = infer_m(sys, n)
 if isfield(sys,'Bw') && ~isempty(sys.Bw); m = size(sys.Bw,2);
 elseif isfield(sys,'Dw') && ~isempty(sys.Dw); m = size(sys.Dw,2);
+elseif ~isempty(sys.Bwc); m = size(sys.Bwc,2);
 else; m = 1; end
 end
 
@@ -728,27 +848,16 @@ end
 function sys = fill_defaults(sys, n, mu, m)
 z = @(a,b,c) zeros(a,b,c);
 if ~isfield(sys,'Bw') ||isempty(sys.Bw);  sys.Bw  = zeros(n,m);  end
-if ~isfield(sys,'Ac') ||isempty(sys.Ac);  sys.Ac  = z(n,n,0);    end
-% Accept the ANALYSIS-routine field name .Dwc (SHARED disturbance-multiplicative
-% Brownian channels D_{w,l}, n x m x qd, cell or 3-D array) as an alias for the
-% per-channel .Bwc, mirroring MVST_DISS_SOS_MODES: the l-th Brownian increment
-% drives both the state channel .Ac(:,:,l) and the disturbance channel
-% .Dwc(:,:,l), so they load the flow pivot Theta jointly (the D_{w,l}^*SD_{w,l}
-% loading is the completely positive Schur channel against -I_q(x)W).  When more
-% disturbance channels than state channels are supplied (a PURE
-% disturbance-multiplicative channel, Ac_l = 0), .Ac is zero-padded so the two
-% stay index-paired.  A directly supplied .Bwc takes precedence (no override).
-Dwc0 = getf(sys,'Dwc',[]);
-if ~isempty(Dwc0) && (~isfield(sys,'Bwc') || isempty(sys.Bwc))
-    if iscell(Dwc0); Dwc0 = cat(3, Dwc0{:}); end
-    qd = size(Dwc0,3); q0 = size(sys.Ac,3); qmax = max(q0,qd);
-    if q0 < qmax; sys.Ac(:,:,q0+1:qmax) = 0; end        % pad state channels
-    if qd < qmax; Dwc0(:,:,qd+1:qmax)   = 0; end        % pad disturbance channels
-    sys.Bwc = Dwc0;
-end
-q = size(sys.Ac,3);
-if ~isfield(sys,'Bc') ||isempty(sys.Bc)||size(sys.Bc,3)~=q;  sys.Bc  = z(n,mu,q); end
-if ~isfield(sys,'Bwc')||isempty(sys.Bwc)||size(sys.Bwc,3)~=q; sys.Bwc = z(n,m,q);  end
+% Pair all three coefficients of the same Brownian increment by index.
+sys.Ac = channel_array(getf(sys,'Ac',[]));
+sys.Bc = channel_array(getf(sys,'Bc',[]));
+if isempty(sys.Ac), sys.Ac = z(n,n,0); end
+if isempty(sys.Bc), sys.Bc = z(n,mu,0); end
+if isempty(sys.Bwc), sys.Bwc = z(n,m,0); end
+q = max([size(sys.Ac,3) size(sys.Bc,3) size(sys.Bwc,3)]);
+sys.Ac = pad_noise(sys.Ac,n,n,q);
+sys.Bc = pad_noise(sys.Bc,n,mu,q);
+sys.Bwc = pad_noise(sys.Bwc,n,m,q);
 if ~isfield(sys,'C')  ;                   sys.C   = zeros(0,n);  end
 if ~isfield(sys,'Du') ||isempty(sys.Du);  sys.Du  = zeros(size(sys.C,1),mu); end
 if ~isfield(sys,'Dw') ||isempty(sys.Dw);  sys.Dw  = zeros(size(sys.C,1),m);  end

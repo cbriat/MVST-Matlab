@@ -55,12 +55,16 @@ function res = mvst_kyp(sys, opts)
 %
 %   RES FIELDS: .domain, .supply, .feas (LMI feasible; [] if regularity fails),
 %     .P (certificate), .fdi (zero/unit-frequency inequality holds), .certifies
-%     ('both'|'neither'|'lmi'|'fdi'), .witness (section point Y with <M,Y><0 when
-%     infeasible), .regular ((R)/(Rd)/(R_hyb) holds), .gamma (bounded-real least
+%     ('both'|'neither'|'lmi'|'fdi'|'undetermined'|'refused'), .witness
+%     (section point Y with <M,Y><0 for a negative test), .regular ((R)/(Rd)/(R_hyb) holds), .gamma (bounded-real least
 %     feasible gain), .M, .monoSchur (hybrid), .info (.engine; .dual = SDP dual
 %     of the LMI program of the last solve when the SOSTOOLS backend is a
 %     classical SDP solver, empty for 'nosdp' and the YALMIP route; .val =
 %     optimal <M,Y> of the zero-frequency program).
+%   .info.fdiStatus is 'solved', 'undetermined' (failed solve or nonfinite
+%   result) or 'skipped' (noncollapsed hybrid). In the last two cases .fdi
+%   and .witness are empty. An independent LMI certificate still gives
+%   'lmi' when the regularity conditions hold.
 %
 %   See also MVST_L2GAIN, MVST_PASSIVITY_CT, MVST_DISS_SOS.
 
@@ -77,7 +81,8 @@ function res = mvst_kyp(sys, opts)
         oo = mvst_opts(opts, true, 'sos');
         yml = [];
     end
-    ctx = struct('engine',engine,'yml',yml,'sos',mvst_sosopts(oo),'dual',[],'val',[]);
+    ctx = struct('engine',engine,'yml',yml,'sos',mvst_sosopts(oo),'dual',[],'val',[], ...
+                 'fdiStatus','skipped');
 
     A  = mvst_getf(sys,'A',[]);  if isempty(A); error('mvst:kyp:A','SYS needs .A.'); end
     n  = size(A,1);
@@ -98,6 +103,10 @@ function res = mvst_kyp(sys, opts)
     end
     if isempty(res.info); res.info = struct(); end
     res.info.engine = engine; res.info.dual = ctx.dual; res.info.val = ctx.val;
+    res.info.fdiStatus = ctx.fdiStatus;
+    if isempty(res.certifies)
+        res.certifies = verdict(res);
+    end
 end
 
 % ======================================================================= %
@@ -134,7 +143,6 @@ function [res,ctx] = kyp_ct(A,Bw,C,Dw,n,m,opts,ctx,res)
     res.regular = ct_regularity(A,Bw,n,m);
     [res.feas, res.P, ctx] = lmi_feasible_ctx('ct',A,Bw,M,n,m,ctx);
     [res.fdi, res.witness, ctx] = fdi_solve('ct',A,Bw,M,n,m,ctx);
-    res.certifies = verdict(res);
     if ~res.regular
         res.feas = []; res.certifies = 'refused';     % (R) fails: theorem N/A
     end
@@ -213,7 +221,8 @@ end
 function [ok, Y, ctx] = fdi_solve(dom,A,Bw,M,n,m,ctx)
 % min <M,Z> s.t. Z >= 0, F(Z)=0 (ct) / D(Z)=E Z E' (dt), tr Z = 1;  ok iff optimum >= -tol.
     M = (M+M.')/2; AB = [A Bw]; E = [eye(n) zeros(n,m)]; ix = 1:n; iu = n+1:n+m;
-    Y = [];
+    % A solver failure gives no information about emptiness of the section.
+    ok = []; Y = []; ctx.val = NaN; ctx.fdiStatus = 'undetermined';
     if strcmp(ctx.engine,'yalmip')
         Z = sdpvar(n+m,n+m,'symmetric');
         switch dom
@@ -224,39 +233,43 @@ function [ok, Y, ctx] = fdi_solve(dom,A,Bw,M,n,m,ctx)
                 Cn = [Z >= 0, AB*Z*AB.' == E*Z*E.', trace(Z) == 1];
         end
         d = optimize(Cn, trace(M*Z), ctx.yml);
-        val = value(trace(M*Z));
-        ok = (d.problem ~= 0) || (val >= -1e-7);       % infeasible section => vacuously ok
-        if d.problem == 0 && val < -1e-7; Y = value(Z); end
-        ctx.val = val;
-        return;
-    end
-    pvar th;
-    prog = sosprogram(th);
-    [prog,Z] = sospolymatrixvar(prog, monomials(th,0), [n+m n+m], 'symmetric');
-    prog = sosmatrixineq(prog, Z);
-    switch dom
-        case 'ct'
-            X1 = Z(ix,ix); X2 = Z(ix,iu);
-            R = A*X1 + X1*A.' + Bw*X2.' + X2*Bw.';
-        case 'dt'
-            R = AB*Z*AB.' - E*Z*E.';
-    end
-    for i = 1:n
-        for j = i:n
-            prog = soseq(prog, R(i,j));
+        if d.problem ~= 0; return; end
+        Zv = value(Z);
+    else
+        pvar th;
+        prog = sosprogram(th);
+        [prog,Z] = sospolymatrixvar(prog, monomials(th,0), [n+m n+m], 'symmetric');
+        prog = sosmatrixineq(prog, Z);
+        switch dom
+            case 'ct'
+                X1 = Z(ix,ix); X2 = Z(ix,iu);
+                R = A*X1 + X1*A.' + Bw*X2.' + X2*Bw.';
+            case 'dt'
+                R = AB*Z*AB.' - E*Z*E.';
         end
+        for i = 1:n
+            for j = i:n
+                prog = soseq(prog, R(i,j));
+            end
+        end
+        prog = soseq(prog, trace(Z) - 1);
+        prog = sossetobj(prog, trace(M*Z));
+        [prog,i2] = mvst_sossolve(prog, ctx.sos);
+        if ~(i2.pinf == 0 && i2.dinf == 0 && i2.numerr == 0); return; end
+        % A feasible iterate after an iteration limit need not minimize the supply.
+        if ~isfield(prog,'solinfo') || ~isfield(prog.solinfo,'RRx') || ...
+                numel(prog.solinfo.RRx) < numel(prog.decvartable)
+            return
+        end
+        Zv = double(sosgetsol(prog,Z));
     end
-    prog = soseq(prog, trace(Z) - 1);
-    prog = sossetobj(prog, trace(M*Z));
-    [prog,i2] = mvst_sossolve(prog, ctx.sos);
-    solved = (i2.pinf == 0 && i2.dinf == 0 && i2.numerr < 2);
-    val = NaN;
-    if solved
-        Zv = double(sosgetsol(prog,Z)); val = trace(M*Zv);
-    end
-    ok = ~solved || (val >= -1e-7);                    % infeasible section => vacuously ok
-    if solved && val < -1e-7; Y = Zv; end
+    if ~isequal(size(Zv),[n+m n+m]) || ~all(isfinite(Zv(:))); return; end
+    val = trace(M*Zv);
+    if ~isreal(val) || ~isfinite(val); return; end
     ctx.val = val;
+    ctx.fdiStatus = 'solved';
+    ok = val >= -1e-7;
+    if ~ok; Y = Zv; end
 end
 
 
@@ -273,7 +286,6 @@ function [res,ctx] = kyp_dt(A,Bw,C,Dw,n,m,opts,ctx,res)
     res.regular = dt_regularity(A,Bw,n,m);
     [res.feas, res.P, ctx] = lmi_feasible_ctx('dt',A,Bw,M,n,m,ctx);
     [res.fdi, res.witness, ctx] = fdi_solve('dt',A,Bw,M,n,m,ctx);
-    res.certifies = verdict(res);
     if ~res.regular; res.feas = []; res.certifies = 'refused'; end
 end
 
@@ -306,7 +318,6 @@ function [res,ctx] = kyp_hybrid(A,Bw,C,Dw,n,m,opts,ctx,res)
         BwT = ct_reach_input(A,Bw,Tp); mT = size(BwT,2);
         [res.feas, res.P, ctx] = lmi_feasible_ctx('dt', Jt, BwT, Mper, n, mT, ctx);
         [res.fdi, res.witness, ctx] = fdi_solve('dt', Jt, BwT, Mper, n, mT, ctx);
-        res.certifies = verdict(res);
         if ~res.monoSchur || ~res.regular
             res.feas = []; res.certifies = 'refused';
         end
@@ -343,7 +354,6 @@ function res = kyp_hybrid_nc(A,Bw,C,Dw,n,m,Tp,J,opts,res)
     [feas, P, sl] = nc_solve(A,Bw,n,m,Tp,J,F,mu,Mk,M,deg,opts);
     res.feas = feas; res.P = P; res.fdi = [];
     res.info = struct('slack',sl,'deg',deg,'noncollapsed',true);
-    res.certifies = verdict(res);
 end
 
 function ok = nc_feasible(A,Bw,C,Dw,n,m,Tp,J,F,mu,Mk,M,deg,opts) %#ok<INUSD>
@@ -394,5 +404,15 @@ end
 
 function v = verdict(res)
     a = ~isempty(res.feas) && res.feas; b = ~isempty(res.fdi) && res.fdi;
-    if a && b; v='both'; elseif a; v='lmi'; elseif b; v='fdi'; else; v='neither'; end
+    if a && b
+        v = 'both';
+    elseif a
+        v = 'lmi';
+    elseif b
+        v = 'fdi';
+    elseif strcmp(res.info.fdiStatus,'undetermined')
+        v = 'undetermined';
+    else
+        v = 'neither';
+    end
 end

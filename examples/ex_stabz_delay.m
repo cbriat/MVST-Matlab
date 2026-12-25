@@ -2,18 +2,10 @@ function ex_stabz_delay()
 %EX_STABZ_DELAY  Delayed diffusion: mean-square state-feedback stabilization.
 %  Synthesis mirror of the analysis example ex:stab:delay.
 %     dx = (A0 x + B0 u) dt + A1 x(t-h) dW1,   u = K x.
-%  Stabilization is DELAY-INDEPENDENT: a gain that stabilizes the zero-delay
-%  synthesis condition (solved as a matrix sum-of-squares program with
-%  arbitrary dwell-time through mvst_stabz_sos, flow channel Ac = A1)
-%  stabilizes the closed loop for every delay h >= 0.  Sample paths are
-%  Euler--Maruyama with a state-history buffer; the covariance trace is
-%  propagated from the delayed second-moment equation
-%     dX/dt = He((A0+B0K) X) + A1 X(t-h) A1'
-%  with a matrix-history buffer.  Open/closed measure: lifted zero-delay flow
-%  abscissa.
+%  The gain computed at zero delay stabilizes every fixed delay in this
+%  example. The second-moment convergence rate depends on the delay.
+%  Report both the zero-delay and delayed spectra at full gain precision.
 
-here = fileparts(mfilename('fullpath'));
-root = fullfile(here,'..');
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
 figdir = mvst_figdir();
@@ -25,9 +17,18 @@ Mopen   = mvst_liftsym(A0, {A1});          % zero-delay lifted operator
 absOpen = max(real(eig(Mopen)));
 sys = struct('A0', A0, 'B0', B0, 'Ac', A1);
 res = mvst_stabz_sos(sys, struct('type','arbitrary'));
-K   = res.Kfun(0);
+assert(res.feas && isfinite(res.slack),'Synthesis failed at zero delay.');
+K = res.Kfun(0);
+assert(all(isfinite(K(:))),'Invalid gain at zero delay.');
 Mcl       = mvst_liftsym(A0 + B0*K, {A1});
 absClosed = max(real(eig(Mcl)));
+
+% A1 = c*I. The dominant root satisfies r = 2*alpha(D)+c^2*exp(-h*r).
+% For any other characteristic root, taking real parts gives an upper
+% bound by this root because r-c^2*exp(-h*r) is strictly increasing.
+absOpenH = delayed_abscissa(A0,A1,h,absOpen);
+absClosedH = delayed_abscissa(A0+B0*K,A1,h,absClosed);
+assert(absClosed<0 && absClosedH<0,'Check the two closed-loop abscissae.');
 
 % ------------------- sample paths (delayed Euler + history buffer) ----------
 T = 4; dt = 2e-3; nreal = 16; x0 = [1; -1];
@@ -44,8 +45,26 @@ mvst_stabtable(figdir, 'delay');   %% generated summary-table row
 
 w = mvst_texdata(fullfile(figdir,'data','ex_stabz_delay.tex'));
 w.num('StabzDelayOpen', absOpen); w.num('StabzDelayClosed', absClosed);
-w.mat('StabzDelayK', K); w.close();
-fprintf('Delay stabilization: open abscissa %.4f, closed %.4f\n', absOpen, absClosed);
+w.mat('StabzDelayK', K);
+w.num('StabzDelayOpenH',absOpenH); w.num('StabzDelayClosedH',absClosedH);
+w.close();
+fprintf('CT second moment, K = [%.16g %.16g]\n',K);
+fprintf('h = 0, open and closed spectral abscissae %.12f %.12f\n',absOpen,absClosed);
+fprintf('h = %g, open and closed spectral abscissae %.12f %.12f\n',h,absOpenH,absClosedH);
+end
+
+function r = delayed_abscissa(D,A1,h,r0)
+c = A1(1,1);
+assert(isequal(A1,c*eye(size(D))) && h>=0,'Expected scalar diffusion and a nonnegative delay.');
+g = 2*max(real(eig(D)));
+assert(abs(r0-(g+c^2))<1e-10,'Check the lift at zero delay.');
+f = @(x) x-g-c^2*exp(-h*x);
+if h==0 || c==0
+    r = g+c^2;
+else
+    r = fzero(f,[g,max(0,g+c^2)]);
+end
+assert(isfinite(r) && abs(f(r))<1e-10,'Check the characteristic root.');
 end
 
 % ===========================================================================

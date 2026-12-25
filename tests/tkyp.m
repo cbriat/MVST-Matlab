@@ -70,6 +70,79 @@ classdef tkyp < matlab.unittest.TestCase
             tc.verifyNotEmpty(rb.witness);               % frequency-domain witness
         end
 
+        function negativeTraceSupply(tc)
+            % On the normalized section <-I_2,Y> = -1 for every feasible Y.
+            for dom = {'ct','dt','hybrid'}
+                sys = struct('A',-1,'Bw',1);
+                if strcmp(dom{1},'dt'); sys.A = 0; end
+                r = kyp(sys,struct('domain',dom{1},'M',-eye(2),'Tp',1));
+                tc.verifyTrue(r.regular);
+                tc.verifyFalse(r.fdi);
+                tc.verifyEqual(r.info.fdiStatus,'solved');
+                tc.verifyEqual(r.info.val,-1,'AbsTol',1e-6);
+                tc.verifyEqual(trace(r.witness),1,'AbsTol',1e-6);
+                tc.verifyEqual(r.certifies,'neither');
+            end
+        end
+
+        function frequencyIterationLimit(tc)
+            tc.assumeTrue(exist('sossolve_nosdp','file')==2);
+            % Y = [a a; a 1-a], 0 <= a <= 1/2 for real normalized Y.
+            % The minimum of 1-2.1*a is -0.05, even if an early iterate
+            % has a positive objective.
+            sys = struct('A',-1,'Bw',1);
+            opts = struct('solver','nosdp','M',diag([-1.1 1]));
+            opts.nosdp.max_iter = 2;
+            r = mvst_kyp(sys,opts);
+            tc.verifyEmpty(r.fdi);
+            tc.verifyEmpty(r.witness);
+            tc.verifyEqual(r.info.fdiStatus,'undetermined');
+            tc.verifyEqual(r.certifies,'undetermined');
+        end
+
+        function frequencyFailure(tc)
+            % Keep the LMI solve. Override only the frequency SDP.
+            tc.applyFixture(matlab.unittest.fixtures.WorkingFolderFixture);
+            fid = fopen('mvst_sossolve.m','wt');
+            tc.assertGreaterThan(fid,0);
+            fprintf(fid,'%s\n','function [p,info] = mvst_sossolve(p,o)', ...
+                'if numel(p.decvartable) == 1', ...
+                '    [p,info] = sossolve(p,rmfield(o,''nosdp''));', ...
+                'else', ...
+                '    info = o.nosdp.flags;', ...
+                '    p.solinfo.RRx = zeros(numel(p.decvartable),1);', ...
+                '    if info.numerr == 0, p.solinfo.RRx(:) = NaN; end', ...
+                'end','end');
+            fclose(fid);
+            rehash
+            tc.assertEqual(which('mvst_sossolve'),fullfile(pwd,'mvst_sossolve.m'));
+            for dom = {'ct','dt','hybrid'}
+                sys = struct('A',-1,'Bw',1);
+                if strcmp(dom{1},'dt'); sys.A = 0; end
+                opts = struct('domain',dom{1},'M',-eye(2),'Tp',1);
+                opts.nosdp.flags = struct('pinf',0,'dinf',0,'numerr',2);
+                r = mvst_kyp(sys,opts);
+                tc.verifyTrue(r.regular);
+                tc.verifyFalse(r.feas);
+                tc.verifyEmpty(r.fdi);
+                tc.verifyEmpty(r.witness);
+                tc.verifyTrue(isnan(r.info.val));
+                tc.verifyEqual(r.info.fdiStatus,'undetermined');
+                tc.verifyEqual(r.certifies,'undetermined');
+            end
+            % A nonfinite solution with success flags gives no frequency
+            % verdict. P=0 independently satisfies the LMI for M=I_2.
+            opts.M = eye(2);
+            opts.nosdp.flags.numerr = 0;
+            r = mvst_kyp(sys,opts);
+            tc.verifyTrue(r.feas);
+            tc.verifyNotEmpty(r.P);
+            tc.verifyEmpty(r.fdi);
+            tc.verifyEmpty(r.witness);
+            tc.verifyEqual(r.info.fdiStatus,'undetermined');
+            tc.verifyEqual(r.certifies,'lmi');
+        end
+
         function enginesAgree(tc)
             % SOSTOOLS (default) vs legacy YALMIP: same verdicts, gamma, and witness objective.
             tc.assumeTrue(exist('sdpvar','file')==2, 'YALMIP (sdpvar) not on the path');
@@ -151,6 +224,8 @@ classdef tkyp < matlab.unittest.TestCase
             r4=kyp(struct('A',A,'Bw',Bw,'C',C,'Dw',Dw), setfield(base,'deg',4));
             tc.verifyTrue(r4.feas);
             tc.verifyEqual(r4.certifies,'lmi');
+            tc.verifyEmpty(r4.fdi);
+            tc.verifyEqual(r4.info.fdiStatus,'skipped');
             tc.verifyLessThanOrEqual(r4.gamma, r0.gamma + 1e-3);   % dominance
             tc.verifyLessThan(r4.gamma, r0.gamma);                 % strictly non-collapsed
         end

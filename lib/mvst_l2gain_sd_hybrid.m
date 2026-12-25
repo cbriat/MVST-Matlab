@@ -1,15 +1,11 @@
 function [gam, info] = mvst_l2gain_sd_hybrid(A, Bw, C, Tbar, Nper, Cc, Dwc, rtol, Ntol)
-%MVST_L2GAIN_SD_HYBRID  Exact hybrid L2-gain, flow disturbance / sampled output.
-%   GAM = MVST_L2GAIN_SD_HYBRID(A,BW,C,TBAR,NPER) returns the hybrid
-%   L2-gain of the periodic sampled-output system: continuous flow
-%   xdot = A x + Bw w, sampled performance output z_k = C x(k*TBAR).  By
-%   the periodic dissipativity theorem the gain is the smallest gamma for
-%   which the periodic bounded-real I-D-GRE has a bounded solution, which
-%   is decided by backward integration over NPER periods:
+%MVST_L2GAIN_SD_HYBRID  Hybrid L2-gain, flow disturbance / sampled output.
+%   GAM = MVST_L2GAIN_SD_HYBRID(A,BW,C,TBAR,NPER) estimates the gain from
+%   rest over NPER periods for xdot = A x + Bw w, z_k = C x(k*TBAR).
+%   For each trial gamma, integrate backwards from S = 0 using the
 %   flow Riccati -Sdot = A'S + S A + S Bw (gamma^2 I)^{-1} Bw' S between
 %   samples (disturbance credit only: the output is sampled, not
-%   integrated) and the jump update S <- S + C'C at each sample; finite
-%   escape <=> gamma below the hybrid gain.
+%   integrated) and the jump update S <- S + C'C at each sample.
 %
 %   GAM = MVST_L2GAIN_SD_HYBRID(...,CC,DWC) adds the flow Brownian diffusion
 %   channels of the multiplicative-noise flow
@@ -17,13 +13,17 @@ function [gam, info] = mvst_l2gain_sd_hybrid(A, Bw, C, Tbar, Nper, Cc, Dwc, rtol
 %   (CC, DWC 1 x q cells; DWC padded with zeros to match CC), giving the
 %   mean-square hybrid gain: the flow Riccati gains the fold sum_l Cc{l}'S Cc{l}
 %   and the storage-dependent pivot Theta = gamma^2 I - sum_l Dwc{l}'S Dwc{l}.
+%   The solver checks the pivot after each backward jump update and over
+%   the quartic interpolant of each ODE45 step, including steps with two
+%   crossings. RTOL controls bisection. The result also depends on the
+%   integration error and the horizon.
 %   With CC and DWC absent or empty the deterministic-flow equation above is
 %   integrated unchanged.  (This reset-free sampled-output backend carries no
 %   state reset, so a jump-disturbance channel does not apply; the Poissonian
 %   jump disturbance lives in MVST_L2GAIN_CT_POISSON's Bdf channel.)
 %
-%   NPER AND CONVERGENCE (changed 2026-10-27).  The escape test over a FINITE
-%   number of periods under-reports the gain (book example data A=[0 1;-1 -1],
+%   NPER AND CONVERGENCE. A finite horizon can underestimate the
+%   infinite-horizon gain (book example data A=[0 1;-1 -1],
 %   Bw=[0;1], C=[1 0], Tbar=0.3: NPER=60 gives 2.053, NPER=200 gives 2.102, the
 %   converged periodic gain is 2.108).  When NPER is omitted or empty the
 %   routine is therefore ADAPTIVE: it computes the gain for NPER = 60, 120, 240,
@@ -34,9 +34,10 @@ function [gam, info] = mvst_l2gain_sd_hybrid(A, Bw, C, Tbar, Nper, Cc, Dwc, rtol
 %   noise the flow Riccati is propagated in closed form by a matrix exponential
 %   (conjugate-point loss of positive semidefiniteness = escape), which makes the
 %   long horizons cheap; with noise the ODE integration is used.  An explicit
-%   scalar NPER reproduces the former fixed-horizon behavior unchanged.
+%   scalar NPER selects a fixed horizon.
 %   [GAM,INFO] = ... returns INFO.Nper (periods used), INFO.increment (last
 %   relative increment), INFO.converged (increment below NTOL), INFO.adaptive.
+%   A failed search for a feasible upper bound raises an error.
 %
 %   See also MVST_L2GAIN_CT, MVST_L2GAIN_CT_POISSON, MVST_IGRE_PERIODIC_SD,
 %   MVST_DISS_PT_CT.
@@ -74,6 +75,15 @@ end
 hasCc  = any(~cellfun(@(x) isempty(x) || nnz(x)==0, Cc));
 hasDwc = any(~cellfun(@(x) isempty(x) || nnz(x)==0, Dwc));
 hasNoise = hasCc || hasDwc;
+if hasDwc
+    % With Refine = 4, each step gives five equally spaced samples,
+    % including its starting value. Recover coefficients on [0,1].
+    u = (0:4)'/4;
+    powers = u.^(0:4);
+    toPower = powers\eye(5);
+    bern = powers.*(1-u).^(4:-1:0).*[1 4 6 4 1];
+    bound = norm(bern\eye(5),inf)*sum(cellfun(@(D) norm(D)^2,Dwc));
+end
 NperMax = 7680;
 if adaptive
     gprev = bisect_gain();
@@ -104,11 +114,10 @@ return;
         lo = 1e-6; hi = 1;
         for kk = 1:60
             if feasible(hi); break; end
-            hi = hi*2;
             if kk == 60
-                warning('mvst:l2gain_sd_hybrid:nohi','No feasible gamma bracketed.');
-                g0 = hi; return;
+                error('mvst:l2gain_sd_hybrid:nohi','No feasible gamma bracketed.');
             end
+            hi = hi*2;
         end
         while (hi - lo) > rtol*max(1,hi)
             mid = 0.5*(lo+hi);
@@ -147,23 +156,62 @@ return;
         else
             ev = @(s,q) mvst_odecap(q, 1e6);
         end
-        opts = odeset('RelTol',1e-7,'AbsTol',1e-9, 'Events', ev);
+        opts = odeset('RelTol',1e-7,'AbsTol',1e-9,'Refine',4,'Events',ev);
         for k = 1:Nper
             Sold = S;
             S = S + CtC;                                  % sample (backward)
-            [ss, Y] = ode45(@(s,q) rhs(q,Ri,g), [0 Tbar], S(:), opts);
-            if ss(end) < Tbar - 1e-9 || ~all(isfinite(Y(end,:))); ok = false; return; end
+            % A jump can make Theta indefinite without a zero crossing.
+            if hasDwc && pivotMargin(S,g) <= 0; ok = false; return; end
+            [ss, Y, te] = ode45(@(s,q) rhs(q,Ri,g), [0 Tbar], S(:), opts);
+            if ~isempty(te) || ss(end) ~= Tbar || ~all(isfinite(Y(end,:)))
+                ok = false; return;
+            end
             S = reshape(Y(end,:).',n,n); S = (S+S.')/2;
             if norm(S) > 1e5; ok = false; return; end
+            if hasDwc && (pivotMargin(S,g) <= 0 || ~checkFlow(Y,g))
+                ok = false; return;
+            end
             if adaptive && norm(S - Sold) <= 1e-10*(1+norm(S)); return; end
         end
     end
 
     function [val, term, dir] = escapeNoiseSD(q, g, big)
         S = reshape(q,n,n); S = (S+S.')/2;
+        val = [big - norm(q); pivotMargin(S,g)]; term = [1;1]; dir = [-1;-1];
+    end
+
+    function margin = pivotMargin(S,g)
         Th = g^2*eye(m);
         for l = 1:qd; Th = Th - Dwc{l}.'*S*Dwc{l}; end
-        val = [big - norm(q); min(eig((Th+Th.')/2)) - 1e-9]; term = [1;1]; dir = [-1;-1];
+        % Scale the tolerance with the disturbance weight gamma^2.
+        margin = min(eig((Th+Th.')/2)) - 1e-9*g^2;
+    end
+
+    function ok = checkFlow(Y,g)
+        % A negative pivot can lie between consecutive positive values.
+        % The largest sample norm times the inverse Bernstein matrix norm
+        % bounds every Bernstein coefficient of S in Frobenius norm.
+        % Multiplying by sum_l ||Dwc_l||^2 bounds the diffusion penalty.
+        ok = false;
+        if mod(size(Y,1)-1,4) || ~all(isfinite(Y(:))); return; end
+        if bound*norm(Y,inf) < (1-1e-9)*g^2
+            ok = true; return;
+        end
+        % Check Theta/g^2 on each step by Bernstein subdivision.
+        for first = 1:4:size(Y,1)-1
+            coeff = toPower*Y(first:first+4,:);
+            H = zeros(m,m,5);
+            for j = 1:5
+                R = reshape(coeff(j,:),n,n);
+                for l = 1:qd
+                    H(:,:,j) = H(:,:,j) - Dwc{l}.'*R*Dwc{l};
+                end
+                H(:,:,j) = (H(:,:,j)+H(:,:,j).')/(2*g^2);
+            end
+            H(:,:,1) = H(:,:,1) + eye(m);
+            if ~mvst_stabz_positive(H,0,1e-9); return; end
+        end
+        ok = true;
     end
 
     function dq = rhs(q, Ri, g)
@@ -176,7 +224,7 @@ return;
             if ~hasDwc
                 G = A.'*S + S*A + mult + S*Bw*Ri*Bw.'*S;
             else
-                % Theta positivity enforced by the escapeNoiseSD event.
+                % Theta is checked at the sample and during the flow.
                 v = S*Bw; Th = g^2*eye(m);
                 for l = 1:qd
                     v  = v  + Cc{l}.'*S*Dwc{l};

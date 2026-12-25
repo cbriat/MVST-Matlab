@@ -74,7 +74,8 @@ assert(radDtMjls < 1 && radDtMjlsIid > 1, ...
 S1 = [0 2; 0 0];   S2 = [0 0; 2 0];
 radDtMjlsNil = dtmjls_msrad(cat(3,S1,S2), zeros(n), Pdt);
 fprintf('Stability (DT-MJLS, nilpotent pair): coupled MS radius %.4f\n', radDtMjlsNil);
-assert(radDtMjlsNil > 1, 'nilpotent-pair DT-MJLS must be mean-square unstable');
+assert(abs(radDtMjlsNil-3.6) < 1e-12, ...
+    'Expected radius 3.6 for the nilpotent pair without multiplicative noise.');
 
 % ---------- (b) GBM + Poissonian jumps: abscissa versus rate ----------
 A  = [0 1;-2 -1];   C1 = 0.15*eye(2);   J1 = 1.15*eye(2);

@@ -1,25 +1,14 @@
 %% EX_DISS_SD  Dissipativity of a sampled-data (continuous-flow) system.
-%  Continuous flow with a scalar disturbance and a dwell/sample period Tbar.
-%  Computes the continuous-time L2-gain and the passivity margin, and
-%  illustrates the convergence of the finite-horizon available-storage matrix
-%  to its infinite-horizon limit.  Two single-panel figures are produced:
-%  the storage-matrix convergence and a sample-path/mean-square plot of the
-%  disturbance-driven trajectory (replacing the former Bode certificate).
-%  METHOD.  Both certified gains flow through the generic SOSTOOLS routine
-%  MVST_DISS_SOS: the continuous flow L2-gain via dwell type 'arbitrary'
-%  (flow C_M >= 0, the bounded-real LMI eq:diss:bri), and the hybrid
-%  sampled-OUTPUT gain via dwell type 'periodic' (flow with pure disturbance
-%  credit plus the sampling jump D_M >= 0 carrying the sampled output CJ = C,
-%  the periodic dual DLMI th:diss:periodic:LMI).  The previous exact values
-%  (MVST_L2GAIN_CT and the periodic I-D-GRE MVST_L2GAIN_SD_HYBRID) are printed
-%  as cross-checks.
+%  Compare finite-horizon Riccati estimates of the continuous and
+%  sampled-output gains with the results of MVST_DISS_SOS. The latter
+%  uses a periodic polynomial storage matrix for the sampled output.
+%  The figures show the storage matrix and the disturbed trajectory.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
 
 % ----- SISO instance (scalar disturbance w, scalar output z) -----
-% A positive feedthrough Dw makes the system input-strictly passive
-% (nu = Dw + min_w Re G(jw) > 0) while keeping the L2-gain finite.
+% Include the disturbance diffusion in the gain and passivity calculations.
 A = [0 1;-1 -1];   Bw = [1;0];   C = [1 0];   Dw = 0.5;   Tbar = 0.3;
 % canonical performance triple with the disturbance-actuated diffusion channel
 % D_{w,1} = 0.1[1;0] (no state-multiplicative part), so w
@@ -27,12 +16,9 @@ A = [0 1;-1 -1];   Bw = [1;0];   C = [1 0];   Dw = 0.5;   Tbar = 0.3;
 Dwcm = 0.1*[1;0];  Dwc = {Dwcm};
 aOU  = 5;          % rate of the Ornstein-Uhlenbeck disturbance of the trajectory figure
 
-% ----- flow L2-gain: exact mean-square shooting-Riccati (with Dwc) is the
-%       authoritative value; the SOS program (which folds Dwc into its flow
-%       block) is the cross-check.  Passivity margin from the drift.
-%  The exact value is the stochastic bounded-real shooting test with a long
-%  horizon (1000) and relative tolerance 1e-6 (horizon 60 under-estimates the gain).
-gam      = mvst_l2gain_ct_poisson(A,Bw,C,Dw,{zeros(2)},Dwc,{},[],{},1000,1e-6);  % exact (with Dwc)
+% Estimate the flow gain on a horizon of 1000 with a relative
+% bisection tolerance of 1e-6.
+gam      = mvst_l2gain_ct_poisson(A,Bw,C,Dw,{zeros(2)},Dwc,{},[],{},1000,1e-6);
 gamSOS   = mvst_diss_sos(struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw,'Ac',zeros(2,2,1),'Dwc',Dwcm), ...
                          struct('type','l2gain'), struct('type','arbitrary'), 'gamma').gamma;
 % ISP index in the chapter convention He(w'z) - nu|w|^2, with the diffusion
@@ -40,9 +26,9 @@ gamSOS   = mvst_diss_sos(struct('A0',A,'Bw',Bw,'C',C,'Dw',Dw,'Ac',zeros(2,2,1),'
 % drift-only case).
 nu = mvst_isp_margin_ct(A, Bw, C, Dw, {}, Dwc);  isp = nu > 0;
 
-% ----- hybrid sampled-output gain z_k = C x(k*Tbar): exact periodic I-D-GRE
-%       (with Dwc) is authoritative; periodic deg-4 SOS cross-check.
-gamH     = mvst_l2gain_sd_hybrid(A, Bw, C, Tbar, ceil(1000/Tbar), {}, Dwc, 1e-6);   % exact (with Dwc), horizon 1000
+% Sampled output z_k = C x(k*Tbar). For Tbar = 0.3 the Riccati test
+% uses 3334 complete periods, giving a horizon of 1000.2.
+gamH     = mvst_l2gain_sd_hybrid(A, Bw, C, Tbar, ceil(1000/Tbar), {}, Dwc, 1e-6);
 gamHSOS  = mvst_diss_sos(struct('A0',A,'Bw',Bw,'J',eye(size(A,1)),'CJ',C,'Ac',zeros(2,2,1),'Dwc',Dwcm), ...
                          struct('type','l2gain'), ...
                          struct('type','periodic','Tbar',Tbar,'deg',4), 'gamma').gamma;
@@ -53,10 +39,12 @@ gamHSOS  = mvst_diss_sos(struct('A0',A,'Bw',Bw,'J',eye(size(A,1)),'CJ',C,'Ac',ze
 %   storage entries are still rising and they settle near T = 20.)
 [Tg,S0] = diss_pT_dwc(A,Bw,C,Dw,Dwcm, gam*1.05, 20, 60);
 
-fprintf('Sampled-data dissipativity: flow L2-gain %.4f, Tbar %.2f\n', gam, Tbar);
-fprintf('Sampled-data dissipativity: hybrid (sampled-output) gain %.4f\n', gamH);
-fprintf('Sampled-data passivity: isp=%d, nu=%.4f\n', isp, nu);
-fprintf('  [cross-check] flow: exact=%.4f SOS=%.4f |d|=%.2e ; hybrid: exact=%.4f SOS=%.4f |d|=%.2e\n', ...
+fprintf('Estimated flow gain %.6f at horizon 1000\n', gam);
+fprintf('Estimated sampled-output gain %.6f over %d periods (horizon %.1f)\n', ...
+        gamH, ceil(1000/Tbar), Tbar*ceil(1000/Tbar));
+fprintf('Sampled-data passivity estimate isp=%d, nu=%.4f\n', isp, nu);
+fprintf(['  Flow estimates from Riccati integration %.6f and SOS %.6f, difference %.2e\n' ...
+         '  Sampled-output estimates from Riccati integration %.6f and SOS %.6f, difference %.2e\n'], ...
         gam, gamSOS, abs(gam-gamSOS), gamH, gamHSOS, abs(gamH-gamHSOS));
 
 % ----- export data macros to LaTeX -----
@@ -78,7 +66,7 @@ rng(11);
 diss_traj_fig({A}, @(t) 1, Bw, Dwcm, aOU, 12, ...
     fullfile(mvst_figdir(),'diss_sd_traj.pdf'), gc);
 
-% ----- combined 2-up: storage convergence (left) + trajectory (right) -----
+% ----- combined 2-up: storage convergence (top) + trajectory (bottom) -----
 figc = figure('Color','w','Units','centimeters','Position',[2 2 14 15]);
 tlc = tiledlayout(figc,2,1,'TileSpacing','compact','Padding','compact');
 diss_conv_ax(nexttile(tlc), Tg, S0, '(a) available-storage convergence', gc);
@@ -158,7 +146,7 @@ function diss_traj_ax(ax, Acell, sched, Bw, D1, aOU, Tend, ttl, gc)
 %     dx = (A_sched(t) x + Bw w)dt + D1 w dW,
 %   driven by the Ornstein-Uhlenbeck disturbance dw = -aOU w dt + sqrt(2 aOU) dV
 %   (V independent of W; unit stationary variance), from rest x(0)=0, w(0)=0.
-%   Euler-Maruyama sample paths of |x(t)|^2 (thin), the EXACT mean square from
+%   Euler-Maruyama sample paths of ||x(t)||^2 (thin), the EXACT mean square from
 %   the second moment Sigma of (x,w),
 %     dSigma/dt = Ab Sigma + Sigma Ab' + Cb Sigma Cb' + bb bb',
 %     Ab = [A Bw; 0 -aOU],  Cb = [0 D1; 0 0],  bb = [0; sqrt(2 aOU)]  (thick),
@@ -202,10 +190,11 @@ hp = plot(ax, tg(id), sq(id,1:showp), '-', 'LineWidth',0.6, 'Color',[gc.order(1,
 h2 = plot(ax, tg(id), Ems(id), '-', 'LineWidth',2.2, 'Color',gc.order(2,:));
 h3 = plot(ax, tg(id), Emc(id), ':', 'LineWidth',1.8, 'Color',gc.order(3,:));
 xlabel(ax,'$t$','Interpreter','latex');
-ylabel(ax,'$|x(t)|^2$ and its mean','Interpreter','latex');
+ylabel(ax,'$\|x(t)\|^2$ and its mean','Interpreter','latex');
 lg = legend(ax, [hp(1) h2 h3], ...
-    {'sample paths $|x(t)|^2$','mean square (exact)','Monte-Carlo average'}, ...
+    {'sample paths $\|x(t)\|^2$~~','mean square (exact)~~','Monte-Carlo average'}, ...
     'Interpreter','latex','Orientation','horizontal','Location','southoutside');
+lg.ItemTokenSize = [17 12];
 set(lg,'Box','off');
 set(ax,'FontSize',11); ylim(ax,[0, 1.05*max(Ems)*4]);
 if ~isempty(ttl); title(ax, ttl, 'Interpreter','latex','FontWeight','normal'); end

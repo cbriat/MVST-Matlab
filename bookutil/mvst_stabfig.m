@@ -7,10 +7,9 @@ function mvst_stabfig(figdir, key, t, Xo, Xc, Uc, tc, trO, trC, disc, gc)
 %    stabz_<KEY>_cov.pdf      : trace of the covariance, open loop RED, closed
 %       loop BLUE, log-y;
 %    stabz_<KEY>_combined.pdf : native single-figure merge of the two above,
-%       the three path panels stacked in the left column and the semilog
-%       covariance trace spanning the right column (2x1x3 tiledlayout).  This
-%       is the figure the book uses; the two separate PDFs are kept so nothing
-%       downstream breaks.
+%       three path panels above the second-moment trace, with the legend
+%       in a separate row above the last axis. This
+%       is the figure used in the book.
 %  Arguments:
 %    t      1 x nt time (DISC=false) or step (DISC=true) axis of the paths
 %    Xo,Xc  n x nt x nreal open / closed state sample paths (row 1 is plotted)
@@ -46,7 +45,8 @@ fig = figure('Color','w','Units','centimeters','Position',[2 2 13.5 20]);
 tl  = tiledlayout(fig,4,1,'Padding','compact','TileSpacing','compact');
 a1 = nexttile(tl); a2 = nexttile(tl); a3 = nexttile(tl);
 drawpaths(a1, a2, a3, t, d, Xo, Xc, Uc, disc, xu, xl, xr, gc);
-a4 = covpanel(nexttile(tl), tc, trO, trC, disc, xu, xl, gc);
+[a4,lg] = covpanel(nexttile(tl), tc, trO, trC, disc, xu, xl, gc);
+lg.FontSize = 11;
 for a = [a1 a2 a3 a4]; set(a,'FontSize',11); end
 mvst_savepdf(fig, fullfile(figdir, ['stabz_' key '_combined.pdf']));
 end
@@ -82,7 +82,7 @@ ylabel(ax, ylab, 'Interpreter','latex');
 title(ax, ttl, 'Interpreter','latex');
 end
 
-function ax = covpanel(ax, tc, trO, trC, disc, xu, xl, gc)
+function [ax,lg] = covpanel(ax, tc, trO, trC, disc, xu, xl, gc)
 hold(ax,'on'); box(ax,'on'); grid(ax,'on');
 if disc
     stairs(ax, tc, trC, '-','LineWidth',2.0,'Color',gc.order(1,:));
@@ -95,5 +95,5 @@ set(ax,'YScale','log'); xlim(ax, [tc(1) tc(end)]);
 xlabel(ax, xl, 'Interpreter','latex');
 ylabel(ax, ['$\mathrm{tr}\,X' xu '$'], 'Interpreter','latex');
 lg = legend(ax, {'closed loop','open loop'}, 'Interpreter','latex', ...
-            'Location','northwest'); set(lg,'Box','off');
+            'Location','northoutside','Orientation','horizontal','Box','off');
 end

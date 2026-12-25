@@ -1,15 +1,10 @@
 %% EX_GAME_GAMMA_ITER  Worked gamma-iteration (bisection) for the H-infinity game.
-%  The critical disturbance level gamma* is the smallest gamma for which the
-%  game (HJI) Riccati admits a bounded stabilizing solution.  Feasibility at a
-%  trial gamma is decided by integrating the game differential Riccati backward
-%  over a long horizon and testing boundedness (the finite-escape / imaginary-
-%  axis test).  This script records the bisection bracket [lo,hi] at each step
-%  and plots its geometric convergence to gamma*.
-% Each boundedness test uses the LONG-HORIZON criterion of the game library
-% (horizon 1000, finite solution with ||P|| < 1e6, and the uniform Isaacs
-% margin lambda_min(Theta(P(t))) >= 1e-6 gamma^2 on the whole horizon,
-% Theta = gamma^2 I - sum_l Dwc{l}'P Dwc{l}).
-% The bracket tolerance of the recorded iteration is 1e-4.
+%  Estimate the critical level with a finite-horizon test. Integrate the
+%  game Riccati equation backward from P(1000) = 0. At each output time
+%  check norm(P,2) < 1e6 and lambda_min(Theta) >= 1e-6 gamma^2, where
+%  Theta = gamma^2 I - sum_l Dwc{l}'P Dwc{l}. The test alone does not
+%  certify the infinite-horizon game. Stop when the interval is shorter
+%  than 1e-4.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
@@ -22,11 +17,16 @@ Cc = {0.2*eye(2)};  Dwc = {0.1*[1;0]};
 Tlong = 1000;  cap = 1e6;  threl = 1e-6;
 feas = @(g) gamefeas(A,Bu,Bw,Q,Ru,g,Tlong,cap,Cc,Dwc,threl);
 
-% ----- bracket: grow hi until feasible, keep lo infeasible -----
+% ----- Check both ends of the initial interval -----
 lo = 0.05;  hi = 1.0;
-while ~feas(hi);  hi = hi*1.6;  end
+assert(~feas(lo), 'The test must reject the initial lower level.');
+for k = 1:40
+    if feas(hi); break; end
+    assert(k < 40, 'No accepted upper level found.');
+    hi = hi*1.6;
+end
 
-% ----- bisection, recording the bracket history -----
+% ----- bisection -----
 loh = lo;  hih = hi;                          % history (step 0)
 for it = 1:40
     mid = 0.5*(lo+hi);
@@ -34,15 +34,17 @@ for it = 1:40
     loh(end+1) = lo;  hih(end+1) = hi;        %#ok<SAGROW>
     if (hi-lo) < 1e-4;  break;  end
 end
+assert(hi-lo < 1e-4 && all(diff(loh)>=0) && all(diff(hih)<=0), ...
+       'Check the numerical bisection.');
 gstar = hi;  niter = numel(hih)-1;
-fprintf('gamma-iteration: gstar = %.5f in %d bisection steps\n', gstar, niter);
+fprintf('gamma-iteration: estimated level = %.5f in %d bisection steps\n', gstar, niter);
 
 % ----- export -----
 w = mvst_texdata(fullfile(mvst_figdir(),'data','game_gamma.tex'));
 % GGamIterN is a step count, written with 0 decimals.
 w.num('GGamIterStar', gstar);  w.num('GGamIterN', niter, 0);  w.close();
 
-% ----- figure: bracket [lo,hi] converging to gamma* -----
+% ----- figure: accepted and rejected levels -----
 fig = figure('Color','w','Units','centimeters','Position',[2 2 13 8]);
 ax = axes(fig); hold(ax,'on'); box(ax,'on'); grid(ax,'on');
 it = 0:niter;
@@ -52,27 +54,17 @@ yline(ax, gstar, '--','Color',gc.onyx,'LineWidth',1.0,'HandleVisibility','off');
 xlabel(ax,'bisection step $k$','Interpreter','latex');
 ylabel(ax,'disturbance level $\gamma$','Interpreter','latex');
 lg = legend(ax,[h1 h2], ...
-      {'feasible bound $\gamma_{\mathrm{hi}}$','infeasible bound $\gamma_{\mathrm{lo}}$'}, ...
+      {'accepted $\gamma_{\mathrm{hi}}$','rejected $\gamma_{\mathrm{lo}}$'}, ...
       'Interpreter','latex','Orientation','horizontal','Location','southoutside');
 set(lg,'Box','off');
-text(ax, niter*0.5, gstar, sprintf('$\\gamma^\\star\\approx%.3f$',gstar), ...
-     'Interpreter','latex','VerticalAlignment','bottom','FontSize',11);
 set(ax,'FontSize',11);
 mvst_savepdf(fig, fullfile(mvst_figdir(),'ex_game_gamma_iter.pdf'));
 
 % ========================================================================
 function ok = gamefeas(A,Bu,Bw,Q,Ru,g,Tlong,cap,Cc,Dwc,threl)
-%GAMEFEAS  Feasibility of gamma: boundedness of the game DRE over [0,TLONG]
-%   AND the uniform Isaacs margin lambda_min(Theta(P(t))) >= THREL*g^2 at every
-%   output time, folding the state-multiplicative CC and
-%   disturbance-multiplicative DWC Brownian channels into the mean-square game
-%   Riccati (same criterion as MVST_GAME_GAMMA_CT with RTOL supplied).
+%GAMEFEAS  Test the trial level at the output times of the integration.
 ok = false;
-try
-    [t,Pt] = mvst_game_dre_ct(A,Bu,Bw,Q,Ru,g,[0 Tlong],[],1e-7,Cc,Dwc);
-catch
-    return
-end
+[t,Pt] = mvst_game_dre_ct(A,Bu,Bw,Q,Ru,g,[0 Tlong],[],1e-7,Cc,Dwc);
 if t(1) > 1e-6; return; end                 % integration did not reach t = 0
 m = size(Bw,2);
 for k = 1:size(Pt,3)

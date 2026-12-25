@@ -10,80 +10,71 @@ the chapter is self-contained.
 
 ## Mathematical setting
 
-**The problem.** Given the ported system
-
+Consider the system
 $$
-\mathrm{d}x = (A x + B_u u + B_w w)\,\mathrm{d}t
-   + \sum_l (A_l x + B_l u)\,\mathrm{d}W_l ,
-\qquad z = C x + D_u u + D_w w ,
+\begin{aligned}
+\mathrm{d}x&=(Ax+B_u u+B_w w)\mathrm{d}t
+ +\sum_{l=1}^q (A_l x+B_l u+B_{w,l}w)\mathrm{d}W_l,\\
+z&=Cx+D_u u+D_w w.
+\end{aligned}
 $$
+We seek a flow gain $K$ and, for systems with jumps, a jump gain $K_J$
+such that the closed loop is dissipative for the prescribed supply.
+The flow control is $u=Kx$. At a jump the controller uses the state
+immediately before the jump. Both gains may depend on the elapsed time.
 
-**find a state-feedback gain** `K` (and, when the system jumps, a jump gain
-`K_J` acting on the pre-jump state) so that the closed loop under
-
+Let $S$ be the positive definite storage matrix and let the supply
+on the flow be given by
 $$
-u = K x ,
-\qquad
-\dot x = (A + B_u K) x + B_w w ,
+\begin{bmatrix}z\\w\end{bmatrix}^*
+\begin{bmatrix}\Pi_1&\Pi_2\\\Pi_2^*&\Pi_3\end{bmatrix}
+\begin{bmatrix}z\\w\end{bmatrix},
+\qquad -\Pi_1=N^*N.
 $$
+Here $N$ has full row rank $\nu$. For the squared gain test,
+$\Pi_1=-I_{p_z}$, $\Pi_2=0$ and $\Pi_3=\gamma^2 I_m$,
+where $p_z$ and $m$ are the dimensions of $z$ and $w$.
+For passivity with output index $\rho\ge0$ and zero input index,
+$p_z=m$, $\Pi_1=-\rho I_m$, $\Pi_2=I_m$ and $\Pi_3=0$.
 
-is **dissipative** with respect to a prescribed supply, over a chosen dwell-time
-regime. For the `L2`-gain supply this means: render the closed loop mean-square
-stable and drive its `L2`-gain below a level `gamma`, then minimize `gamma`.
-
-**Why it needs convexifying.** The dissipation certificate of the analysis
-chapter, written for the closed loop, is the inequality (schematically)
-
+The product of the storage matrix and the gain in the dissipation
+inequality is bilinear. Define
 $$
-\operatorname{He}\big((A + B_u K)^{*} P\big) + (\text{supply and noise terms}) \preceq 0 ,
+W=S^{-1},\qquad Y=KW,\qquad Y_J=K_J W^-.
 $$
-
-which is **bilinear** in the storage matrix `S = -P` and the unknown gain `K`.
-Bilinear matrix inequalities are not convex and cannot be handed to an SDP
-solver directly.
-
-**The convexifying change of variables.** Following the chapter, one congruences
-the closed-loop inequality by the inverse storage matrix and substitutes new
-variables
-
+A congruence and a Schur complement give the following flow inequality
+for the default setting `alpha = 0`,
 $$
-W := S^{-1} , \qquad Y := K W , \qquad Y_J := K_J W^{-} ,
-$$
-
-after which the design inequality becomes **affine** in `(W, Y, Y_J)`, hence an
-LMI (a "synthesis block"). With the shorthands `V_l = A_l W + B_l Y` and
-`G_0 = C W + D_u Y`, the flow synthesis block has the schematic Schur form
-
-$$
-\Phi_f =
 \begin{bmatrix}
-  -\dot W + \operatorname{He}(A W + B_u Y) & B_w - G_0^{*}\Pi_2 & \operatorname{row}_l[V_l^{*}] & (N G_0)^{*} \\
-  \ast & -\Pi_3 - \operatorname{He}(D_w^{*}\Pi_2) & \operatorname{row}_l[\cdot] & (N D_w)^{*} \\
-  \ast & \ast & -I \otimes W & 0 \\
-  \ast & \ast & \ast & -I_\nu
-\end{bmatrix} \preceq 0 ,
+ \Phi_{11}&\Phi_{12}&\operatorname{row}_l[V_l^*]&(NG_0)^*\\
+ *&\Phi_{22}&\operatorname{row}_l[B_{w,l}^*]&(ND_w)^*\\
+ *&*&-I_q\otimes W&0\\
+ *&*&*&-I_\nu
+\end{bmatrix}\preceq0,
 $$
-
-with a matching jump block `Phi_j` at resets, where `Pi = [Pi_1 Pi_2; Pi_2^* Pi_3]`
-is the port weight pricing `(z; w)`. The **convexifiability** condition is
-`Pi_1 <= 0`; factoring `-Pi_1 = N^{*} N` with `N` of full row rank (`nu` rows),
-the fourth (performance) row and column above carry the output-strict channel
-`(N G_0)^{*}`, `(N D_w)^{*}` closed by `-I_nu`. For the `L2`-gain supply
-`Pi_1 = -I_pz` (so `N = I_pz`, `nu = pz`); for output-strict passivity
-`N = sqrt(rho) I`, and for a non-output-strict supply `nu = 0` and the fourth row
-and column drop out. Once feasible, the gains are recovered by
-
+where
 $$
-K = Y W^{-1} , \qquad K_J = Y_J (W^{-})^{-1} .
+\begin{aligned}
+ V_l&=A_l W+B_l Y,\qquad G_0=CW+D_uY,\\
+ \Phi_{11}&=-\dot W+AW+B_uY+(AW+B_uY)^*,\\
+ \Phi_{12}&=B_w-G_0^*\Pi_2,\\
+ \Phi_{22}&=-\Pi_3-D_w^*\Pi_2-\Pi_2^*D_w.
+\end{aligned}
+$$
+The block rows with zero dimension are omitted. At a jump the
+inequality involves $W^-$ and $W^+$, the values before and after the
+jump. Recover the gains from
+$$
+K=YW^{-1},\qquad K_J=Y_J(W^-)^{-1}.
 $$
 
 **The dwell-time scenarios.** The certificate `W(tau)` is allowed to depend on a
 timer `tau` (the clock since the last jump), which is what makes causal
 dwell-time synthesis possible. Four regimes are assembled:
 
-- **arbitrary**: fixed jump sequence or CT LTI, constant `W`;
-- **periodic**: inter-jump time `= Tp`, flow LMI on `[0, Tp]` plus a jump LMI;
-- **minimum**: inter-jump time `>= Tmin`, flow LMI on `[0, Tmin]` plus a
+- **arbitrary**: arbitrary jump times or no jumps, constant `W`;
+- **periodic**: inter-jump time `= Tbar`, flow LMI on `[0, Tbar]` plus a jump LMI;
+- **minimum**: inter-jump time `>= Tbar`, flow LMI on `[0, Tbar]` plus a
   frozen-tail LMI (`Wdot = 0`) plus a jump LMI;
 - **range**: inter-jump time in `[Tmin, Tmax]`, flow LMI on `[0, Tmax]` plus a
   jump LMI parametrized over the range.
@@ -98,10 +89,11 @@ supplies; `W(tau) > 0` throughout.
 state-feedback gain `K(tau)` (and a jump gain `K_J`) rendering the closed loop
 dissipative with respect to `supply` over the dwell-time regime given by `dwell`, using exactly
 the `W = S^{-1}`, `Y = K W` convexification above. `mode` is `'gamma'` (optimize
-the supply level) or `'feas'` (certify feasibility at a fixed level).
+the gain level by bisection) or `'feas'` (test a fixed supply numerically).
 
-Arguments default to the `L2`-gain supply and the arbitrary-dwell-time regime, so the
-one-line form synthesizes the minimal-`L2`-gain state feedback:
+By default the routine estimates the `L2` gain under the arbitrary
+dwell-time condition. In this example the infimum is zero and
+no finite gain attains it. The value below is a numerical estimate.
 
 ```matlab
 S = mvst.System.ct([0 1;-2 -1], [0;1], 'Bw', eye(2), 'C', [1 0;0 0]);
@@ -112,76 +104,87 @@ fprintf('dissyn gammastar=%.6f  feas=%d\n', rs.gammastar, rs.feas);
 dissyn gammastar=0.046472  feas=1
 ```
 
-`res.gammastar` is the certified supply level, `res.feas` the feasibility flag,
-`res.K` the gain function `@(tau) -> K`, `res.KJ` the jump gain (empty when
-there is no scheduled jump), `res.W` the synthesis certificate `@(tau) -> W`, and
-`res.S` the storage `@(tau) -> S = W^{-1} = -P`.
+For a single mode with `A0` and `B0`, the call
+`S = mvst.System.fromstruct(sys)` preserves the control feedthrough
+`Du`, the jump disturbance matrix `Jw` and the jump feedthrough
+matrices `DJu` and `DJw` for use by `S.dissyn`. The synthesis
+routine rejects multiple modes and conflicting input data.
+
+The fields `Bwc` and `Dwc` specify the same disturbance diffusion.
+If both are nonempty, they must agree. The routine pairs `Ac`, `Bc`
+and `Bwc` by Brownian channel and fills missing channels with zeros.
+
+Check `res.feas` before using the result. If it is true,
+`res.gamma` and `res.gammastar` give the accepted level.
+The flow gain is `res.K` and the jump gain is `res.KJ`, which is empty
+when there is no scheduled jump. The functions `res.W` and `res.S`
+give the inverse storage matrix and the storage matrix, respectively.
+
+When a trial fails in fixed-level mode, or no upper trial passes in
+search mode, `res.feas` is false. Both level fields are `NaN` and
+`res.K`, `res.KJ`, `res.W` and `res.S` are empty. The fields
+`res.info.gate.gam` and `res.info.gate.reason` give the last trial
+level and the reason for rejection. A rejected trial alone does not
+prove infeasibility.
 
 ### The validation gate
 
-This subsection is the one to read. An SDP solver reports "feasible" whenever it
-finds a point satisfying the constraints **to its own numerical tolerance**, and
-those tolerances can be loose enough to certify garbage: a certificate that is
-barely indefinite, an LMI residual that is small only because the problem is
-badly scaled, or a gain that does not in fact stabilize the true (unrelaxed)
-closed loop. A raw `feas = true` from the SDP is therefore not, by itself,
-trustworthy.
+Before extracting a solution, the routine checks the solver status
+and the returned vector of decision variables. It then checks that
+the computed slack exceeds `feastol`. Bisection starts only after
+an upper trial passes. Each successful trial replaces the previous
+upper level together with its gains and storage variables.
 
-For this reason `feas = true` is **never** returned on the strength of the SOS
-slack alone. Before returning, the routine recomputes the actual certificate and
-LMI blocks at the returned `(W, Y, Y_J)` and runs four gates:
+The following numerical checks are enabled by default.
 
-1. **Certificate positive definiteness.** The certificate `W(tau)` is checked to
-   be PD on the timer grid: `min eig W(tau) >= epsW/2` at every
-   sample. A near-singular `W` (which inverts into an enormous storage matrix)
-   is rejected.
-2. **LMI residual check.** The flow block (and the frozen-tail block for the
-   minimum-dwell-time regime, and the jump block at resets) is recomputed at the
-   returned variables and checked to be negative semidefinite within `restol`.
-   This catches the case where the solver's internal residual was optimistic.
-3. **Closed-loop stability.** The recovered gain `K = Y W^{-1}` is fed back and
-   the closed loop's exact lifted spectral abscissa is computed; it must be
-   negative (mean-square stable). A gain that satisfies the LMI numerically but
-   destabilizes the true closed loop is rejected here.
-4. **Achieved-vs-certified re-analysis.** For the exact continuous-time
-   `L2`-gain case, the synthesized closed loop is handed back to the exact
-   bounded-real backend `mvst_l2gain_ct`, and the **achieved** gain must be no
-   worse than the certified level, within `gaptol`. This is the decisive check:
-   the certificate is only accepted if an independent exact solver confirms the
-   claimed performance.
+1. The smallest eigenvalue of the inverse storage matrix must be at
+   least half of `epsW`. In the timer programs the upper bound on this
+   matrix is divided by `Rcap`, which must be positive and finite.
+   Rescaling the associated sum-of-squares multiplier preserves the
+   feasible set.
+2. The routine evaluates the flow, frozen and jump inequalities where
+   applicable. It compares the largest eigenvalue of each block with
+   `restol` times the larger of one and its Frobenius norm. This tolerance
+   does not bound the error in the gain. At each jump tested, the routine also checks
+   strict dissipation in the original state coordinates with the
+   recovered gain. Timer tests use `ngrid` samples, at least two
+   and eleven by default. These checks do not prove the inequalities between
+   successive samples.
+3. In the absence of scheduled jumps, the arbitrary regime also checks
+   that the spectral abscissa of the lifted closed-loop matrix does
+   not exceed `stabtol` times the larger of one and its Frobenius norm.
+4. For continuous-time L2 synthesis without scheduled jumps or
+   multiplicative noise, the independent estimate from `mvst_l2gain_ct`
+   must not exceed the trial level times `1 + gaptol`. The default
+   relative tolerance for this comparison is 5 percent.
 
-A gate failure demotes the level to infeasible, so the gamma-bisection converges
-to a certified level; if nothing passes, `res.feas = false` and
-`res.info.gate` names the failing gate. In short, `feas = true` now means the
-synthesized gain has been re-analyzed by the exact backend and confirmed, not
-merely that an SDP reported a positive slack. The gate diagnostics live in
-`res.info.gate`: `.ok`, `.reason`, `.mineigW`, `.condW`, `.abscissa`, and
-`.achieved`. The standalone check `mvst_dissyn_sos('selftest')` re-runs this
-re-analysis across a battery.
+The returned level is a numerical estimate. Inspect `res.info.gate`
+for the results of the checks and `res.info.solverinfo` for the solver
+status. Setting `validate` to false disables the four checks above.
+The solver status, decision variables and slack are still checked.
 
-The `supply` struct accepts the same `'l2gain'` / `'passivity'` types as the
-analysis routine (see [Dissipativity](07-dissipativity.md)), and the `dwell`
-struct the same `'arbitrary'` / `'periodic'` / `'minimum'` / `'range'` regimes.
+Use `'gamma'` only with `'l2gain'`. The fixed-supply test
+`'feas'` also accepts `'passivity'` and `'qsr'`. For the latter,
+the output weight `Q` must be negative semidefinite.
 
 ## Worked case study: synthesize, inspect the gate, close the loop, re-analyze
 
-This end-to-end example synthesizes a minimal-`L2`-gain state feedback for an
-oscillator whose open-loop gain is high, then opens up the validation gate to
-see what was checked, reconstructs the gain, closes the loop, and re-analyzes it
-with the independent exact backend. The point is to show that the certified
-level is not taken on faith.
+We now compute a state-feedback gain for an oscillator, inspect the
+numerical checks and compare the estimated level with an independent
+calculation for the resulting closed loop.
 
 ```matlab
 A = [0 1; -2 -1]; Bu = [0;1]; Bw = eye(2); C = [1 0; 0 0]; Dw = [0 0; 0 1];
 S  = mvst.System.ct(A, Bu, 'Bw', Bw, 'C', C, 'Dw', Dw);
 rs = S.dissyn();
+assert(rs.feas,rs.info.gate.reason);
 g  = rs.info.gate;
-fprintf('certified gammastar = %.6f   feas=%d   slack=%.2e\n', ...
+fprintf('estimated gammastar = %.6f   feas=%d   slack=%.2e\n', ...
         rs.gammastar, rs.feas, rs.slack);
 fprintf('gate.ok=%d (%s)\n', g.ok, g.reason);
 fprintf('  (1) min eig W  = %.4f   cond(W) = %.1f\n', g.mineigW, g.condW);
 fprintf('  (3) closed-loop spectral abscissa = %.4f\n', g.abscissa);
-fprintf('  (4) achieved gain = %.6f  (<= certified %.6f)\n', g.achieved, rs.gammastar);
+fprintf('  (4) achieved gain = %.6f  (<= trial %.6f)\n', g.achieved, rs.gammastar);
 K   = rs.K(0);
 Acl = A + Bu*K;
 fprintf('gain K = %s\n', mat2str(K,5));
@@ -192,29 +195,25 @@ fprintf('open-loop L2 gain    = %.6f\n', openloop);
 fprintf('independent re-check = %.6f\n', reanalysis);
 ```
 ```
-certified gammastar = 1.000100   feas=1   slack=3.87e-05
+estimated gammastar = 1.000100   feas=1   slack=3.87e-05
 gate.ok=1 (pass)
   (1) min eig W  = 4.8554   cond(W) = 835.2
   (3) closed-loop spectral abscissa = -10.9409
-  (4) achieved gain = 1.000062  (<= certified 1.000100)
+  (4) achieved gain = 1.000062  (<= trial 1.000100)
 gain K = [-796.51 -9.9409]
 eig(Acl) = [-5.4705-27.723i;-5.4705+27.723i]
 open-loop L2 gain    = 1.565858
 independent re-check = 1.000062
 ```
 
-Interpretation of the run: the synthesizer certifies `gamma* = 1.000100`, down from the
-open-loop gain of 1.565858, so feedback improves the attenuation.
-The gate then confirms the certificate is real: (1) `W` is comfortably positive
-definite (smallest eigenvalue 4.86, condition number 835), (3) the closed loop
-is deeply stable (spectral abscissa -10.94), and (4) the achieved gain
-recomputed by the exact backend is 1.000062, no worse than the certified level.
-Reconstructing `K = Y W^{-1}` and closing the loop independently gives a stable
-`Acl` (a well-damped complex pair), and re-analyzing it from scratch reproduces
-1.000062: the certified number and the true achieved number agree. Note the
-large gain magnitude (about `-800` on the first state); pushing `gamma` to the
-plant's floor demands high feedback authority, a real trade-off the certified
-number does not hide.
+The open-loop gain is 1.565858. The routine accepts 1.000100 and the
+independent closed-loop calculation gives 1.000062. The smallest
+eigenvalue of the inverse storage matrix is approximately 4.86 and
+its condition number is approximately 835. The spectral abscissa of
+the second-moment dynamics is approximately $-10.94$. The first
+component of the gain is approximately $-797$. The small difference
+between the achieved gain and the feedthrough norm of one therefore
+comes with a large feedback gain.
 
 ## `mvst_dof_sos`: dynamic output feedback
 

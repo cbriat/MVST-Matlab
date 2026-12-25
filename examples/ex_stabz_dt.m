@@ -34,9 +34,11 @@ radOpen = max(abs(eig(Topen)));                  % > 1 : mean-square unstable
 % ------------------- chapter synthesis (matrix SOS, SOSTOOLS + SeDuMi) ------
 sys = struct('A0', A0, 'B0', B0, 'Ac', A1, 'Bc', B1);
 res = mvst_stabz_sos(sys, struct('type','discrete'));
+assert(res.feas,'No verified gain returned (%s).',res.status);
 K   = res.Kfun(0);
 Tcl       = mvst_liftsym(zeros(n), {A0 + B0*K, A1 + B1*K});
 radClosed = max(abs(eig(Tcl)));                  % < 1 : mean-square stable
+assert(isfinite(radClosed) && radClosed < 1,'Check closed-loop stability.');
 
 % ------------------- sample paths: open (K=0) and closed --------------------
 Nstep = 16; nreal = 16; x0 = [1; -1]; rng(7);

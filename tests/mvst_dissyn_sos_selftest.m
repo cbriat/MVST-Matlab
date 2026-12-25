@@ -1,12 +1,9 @@
 function res = mvst_dissyn_sos_selftest()
 %MVST_DISSYN_SOS_SELFTEST  Validation of MVST_DISSYN_SOS by closed-loop
-%   re-analysis.  Each case SYNTHESIZES a state-feedback gain with
-%   MVST_DISSYN_SOS, closes the loop with the recovered gain, and RE-ANALYSES
-%   the closed loop with the exact backend MVST_L2GAIN_CT and/or the analysis
-%   routine MVST_DISS_SOS.  The achieved dissipativity level must not exceed
-%   the certified synthesis level (and, for the CT LTI L2-gain relaxation which
-%   is exact, must agree with it to solver tolerance).  Returns a struct array
-%   (.name,.expected,.got,.ok) and prints a table.
+%   analysis of the resulting closed loop and rejection of an impossible
+%   constant certificate. Comparisons use the stated tolerances. The
+%   numerical estimates need not have the same ordering as exact optima.
+%   Return a struct array (.name,.expected,.got,.ok) and print a table.
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
 addpath(root); addpath(fullfile(root,'lib'));
@@ -52,24 +49,33 @@ R(end+1) = rowb('3 passivity synth (feas+reanal)', true, r3.feas && a3.feas);
 % Flow carries no output (pure disturbance credit); the output is sampled at
 % the periodic jump (CJ).  Constant certificate (deg 0) so the closed loop has
 % constant matrices and can be re-analysed exactly by the periodic analysis
-% DLMIs.  The analysed achieved gain must not exceed the certified level.
+% DLMIs. Compare the two estimates to within the stated tolerance.
 A0=[0 1;-1 -1]; B0=[0;1]; Bw=[0;1]; CJ=[1 0]; Tbar=0.3;
+% A constant storage cannot pay for a nonzero jump output under
+% an identity reset. Test rejection before using a contracting reset.
 sys4 = struct('A0',A0,'B0',B0,'Bw',Bw,'J',eye(2),'CJ',CJ);
+bad = mvst_dissyn_sos(sys4,struct('type','l2gain'), ...
+    struct('type','periodic','Tbar',Tbar,'deg',0),'gamma');
+R(end+1) = rowb('4a identity reset rejected',true, ...
+    ~bad.feas && isnan(bad.gammastar) && isempty(bad.K) && isempty(bad.W));
+sys4.J = 0.8*eye(2);
 r4 = mvst_dissyn_sos(sys4, struct('type','l2gain'), ...
                      struct('type','periodic','Tbar',Tbar,'deg',0), 'gamma');
+assert(r4.feas,'Periodic synthesis failed.');
 K4  = r4.K(0);
-cl4 = struct('A0',A0+B0*K4,'Bw',Bw,'J',eye(2),'CJ',CJ);
+cl4 = struct('A0',A0+B0*K4,'Bw',Bw,'J',sys4.J,'CJ',CJ);
 g4a = mvst_diss_sos(cl4, struct('type','l2gain'), ...
                     struct('type','periodic','Tbar',Tbar,'deg',4), 'gamma');
-R(end+1) = rowle('4 periodic synth (achieved<=cert)', r4.gammastar, g4a.gamma, 4e-2);
+assert(g4a.feas,'Periodic analysis failed.');
+R(end+1) = rowle('4 periodic comparison (tol 0.04)', r4.gammastar, g4a.gamma, 4e-2);
 
 % ---- (5) timer-polynomial refinement (validates the interval SOS path) --
-% A degree-4 timer certificate has strictly more freedom than a constant one,
-% so its certified level cannot exceed the deg-0 level: exercises the matrix-SOS
-% multiplier machinery on [0,Tbar] and the refinement monotonicity.
+% The exact degree-four class includes the constant certificates.
+% Compare numerical estimates with the specified tolerance.
 r4d4 = mvst_dissyn_sos(sys4, struct('type','l2gain'), ...
                        struct('type','periodic','Tbar',Tbar,'deg',4), 'gamma');
-R(end+1) = rowle('5 periodic deg4 <= deg0', r4.gammastar, r4d4.gammastar, 4e-2);
+assert(r4d4.feas,'Degree-four synthesis failed.');
+R(end+1) = rowle('5 periodic degrees 0, 4 (tol 0.04)', r4.gammastar, r4d4.gammastar, 4e-2);
 
 % ---- (6) minimum dwell-time L2-gain synthesis, closed-loop re-analysis --
 % Flow output C x with feedthrough Dw (gamma floor = norm(Dw)) and a genuine
@@ -83,7 +89,7 @@ K6  = r6.K(0);
 cl6 = struct('A0',A0+B0*K6,'Bw',Bw,'C',C,'Dw',Dw,'J',J);
 g6a = mvst_diss_sos(cl6, struct('type','l2gain'), ...
                     struct('type','minimum','Tbar',Tmin,'deg',4), 'gamma');
-R(end+1) = rowle('6 min-dwell synth (achieved<=cert)', r6.gammastar, g6a.gamma, 5e-2);
+R(end+1) = rowle('6 minimum dwell-time (tol 0.05)', r6.gammastar, g6a.gamma, 5e-2);
 
 % ---- (7-11) five-seed exactness battery -------------------------
 % Randomized CT arbitrary L2-gain state-feedback instances (n=3, two outputs,
@@ -160,7 +166,7 @@ s.ok = (gref <= ggot + tol*max(1,abs(ggot))) && ...
        (abs(ggot-gref) <= tol*max(1,abs(gref)));
 end
 function s = rowle(name, gcert, gachieved, tol)
-% upper-bound row: analysed achieved level must not exceed the certified level.
+% Compare estimates with both relative and absolute tolerances.
 s.name=name; s.expected=gcert; s.got=gachieved;
 s.ok = gachieved <= gcert*(1+tol) + tol;
 end

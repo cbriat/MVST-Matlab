@@ -275,14 +275,21 @@ SOSTOOLS and an SDP backend; the Riccati horizons need only base MATLAB.
 
 ### `mvst_oc_dwell`: causal minimum and range dwell-time control
 
-`res = mvst_oc_dwell(md, jump, opts)` computes the causal optimal control of a
-single-cone linear impulsive system whose inter-jump times obey a minimum or a
-range dwell-time constraint. `md` is a mode struct from `mvst_mode` (flow data
-`A,B,Q,R`), `jump` carries the reset `J`, the jump input `Bd`, and the jump cost
-`Qd`, `Rd`; `opts.dwell` is `'min'` or `'range'` with `opts.Tmin` (and
-`opts.Tmax`), and `opts.X10` the initial second moment. The certificate is the
-fixed point of the backward flow integration of the differential Riccati
-equation composed with the jump Riccati map.
+`res = mvst_oc_dwell(md, jump, opts)` computes a causal feedback and tests
+sufficient conditions for a cost bound. The bound may exceed the optimal cost.
+Use a mode from `mvst_mode` or a function `md(tau)` of elapsed time.
+The constant jump data are `J`, `Bd`, `Qd` and `Rd`. Use positive definite
+control pivots. Set `opts.X10` to the initial second moment.
+
+For `opts.dwell = 'min'` the data must be constant from `opts.Tmin` onward.
+The solver alternates the jump Riccati map and backward flow integration
+over the minimum dwell-time. At each jump it evaluates the cost with
+the computed gain to avoid cancellation in the Riccati update.
+It checks the free-phase inequality and
+keeps the flow gain constant from `opts.Tmin` onward. For `'range'` it
+continues the integration forward to `opts.Tmax` and checks the relaxed
+jump inequality at `max(opts.ngrid,25)` equally spaced times.
+The default value of `opts.ngrid` is 200.
 
 ```matlab
 md   = mvst_mode([-1 0.5;0 -0.8],[0;1],eye(2),1);
@@ -294,7 +301,61 @@ fprintf('Jbound=%.4f feas=%d Kd=%s\n',r.Jbound,r.feas,mat2str(r.Kd,4));
 Jbound=1.0655 feas=1 Kd=[-0.0974 -0.4166]
 ```
 
-`res.Jbound` is the certified cost bound realized by the recovered policy for
-every admissible dwell-time sequence, `res.P0` the certificate at the start of a
-dwell-time interval, `res.Kc` and `res.Kd` the flow and jump gains. As `Tmin` grows,
-`res.P0` converges to the infinite-horizon solution of `mvst_care_ct`.
+`res.P0` is the matrix at the start of the interval and `res.Kc(tau)`
+is the flow gain. The jump gain is `res.Kd` for minimum dwell-time
+and `res.Kd(tau)` for range dwell-time. With the constant jump data
+used here the latter function returns the same matrix at every jump.
+
+Check `res.feas` before using the gains or the cost estimates.
+A true value corresponds to `res.status = 'passed'`. The status
+`'violated'` indicates a violation of the tested inequality for the
+computed candidate. The status `'inconclusive'` indicates that the
+numerical checks could not establish the bound. In either case
+`res.feas` is false and both `res.Jbound` and `res.rho` are empty.
+Neither outcome rules out another feasible solution.
+
+The iteration stops when the relative change in the Frobenius norm
+is at most `min(opts.tol,1e-9)`. A small change can occur far from a
+fixed point. The solver therefore evaluates the returned gains over
+repeated intervals of length `opts.Tmin`. In an orthonormal basis
+of symmetric matrices, the backward map for these fixed gains is
+`p -> M*p + b`. The solver requires the spectral radius of `M` to
+be less than one. It also requires the smallest singular value of
+the identity minus `M` to exceed `1e-7*max(1,norm(M))`. It compares
+the cost matrix obtained from this linear system and the result
+of another Riccati step with `res.P0`. In each direction the absolute
+difference must be at most `1e-6` times the mean of the two quadratic
+forms. These additional checks can reject a valid solution, for
+instance when some states incur no cost.
+
+The free-phase or relaxed jump inequality must also pass. The solver
+rejects positive eigenvalues and treats nonzero eigenvalues within
+`1e-8` times the sum of the norms of the terms as inconclusive
+unless a larger positive eigenvalue already violates the inequality.
+The free-phase test also evaluates the inequality with the returned
+gain to check for cancellation. At equality with a nonzero terminal
+matrix, the solver checks for exponential decay of the frozen system
+unless the norm bound is zero. It requires a
+decay rate greater than `1e-8` times an upper bound on the norm of
+the generator before cancellation. On the finite timer interval, the
+solver also checks that the product of this norm bound, the interval
+length and machine precision does not exceed `1e-8` at the sampled
+times. If a cross weight is present, the running cost under the computed
+gain must be at least $10^{-8}$ times the sum of the state and
+input costs in each direction at these times. Otherwise cancellation
+can conceal a positive cost. These are conservative numerical safeguards.
+For range dwell-time the inequality must hold between grid points
+as well. The solver checks only the grid.
+
+With zero additive forcing, `res.Jbound` estimates the bound obtained
+by pairing `res.P0` with `opts.X10`.
+
+For `opts.mode = 'average'`, `res.rho` estimates the average cost bound
+by quadrature. Set `opts.W` and `opts.Wjp` to the flow and jump forcing.
+For minimum dwell-time, specify the constant tail `opts.Winf` and the
+limiting jump rate `opts.nu`. They default to the forcing at `opts.Tmin`
+and `1/opts.Tmin`, respectively. For range dwell-time, `opts.mu` is the
+limiting probability density of the interval lengths, uniform by default.
+The rate is the reciprocal of the mean length. A supplied rate must agree
+with this value. If the two limits coincide, every interval has that
+length and the density is ignored.

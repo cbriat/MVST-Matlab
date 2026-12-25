@@ -25,6 +25,7 @@ BJ0 = [0; 1];             % jump input selector B_{J,r,ell}
 
 % ---- reset feedback u_J = K_J x: DT synthesis on the (contractive) reset ----
 resJ = mvst_stabz_sos(struct('A0', J, 'B0', BJ0), struct('type','discrete'));
+assert(resJ.feas,'No verified gain returned (%s).',resJ.status);
 KJ   = resJ.Kfun(0);
 Jcl  = J + BJ0*KJ;                                  % closed-loop reset map
 
@@ -35,9 +36,11 @@ absOpen = msi_absc(A, zeros(m,n,M), B, Ac, B1, J, Pi, n, M);
 K = zeros(m,n,M);
 for i = 1:M
     res = mvst_stabz_sos(struct('A0',A(:,:,i),'B0',B,'Ac',Ac,'Bc',B1), struct('type','arbitrary'));
+    assert(res.feas,'No verified gain returned (%s).',res.status);
     K(:,:,i) = res.Kfun(0);
 end
 absClosed = msi_absc(A, K, B, Ac, B1, Jcl, Pi, n, M);
+assert(isfinite(absClosed) && absClosed < 0,'Check closed-loop stability.');
 
 T = 6; dt = 2e-3; nshow = 16; nmc = 400; x0 = [1;-1];
 [t, Xo, ~,  trO] = sim_msi(A, B, Ac, B1, J,   zeros(m,n,M), Pi, x0, T, dt, nshow, nmc, 81);

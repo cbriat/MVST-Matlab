@@ -1325,9 +1325,9 @@ negative here, so the system is stable for every delay.
 \hypertarget{chap:04-stabilization}{%
 \chapter{Stabilization}\label{chap:04-stabilization}}
 
-This chapter covers state-feedback stabilization: the exact Riccati routes of
-\code{mvst\_stabilize} (method \code{S.stabilize}) and the sum-of-squares synthesis of
-\code{mvst\_stabz\_sos}. It corresponds to the companion monograph chapter
+This chapter covers the Riccati and LMI methods for state-feedback
+stabilization implemented in \code{mvst\_stabilize} and \code{mvst\_stabz\_sos}.
+It corresponds to the companion monograph chapter
 \textbf{Stabilization}.
 
 The example in Section 4.3 illustrates how multiplicative noise in the
@@ -1452,8 +1452,8 @@ companion monograph.
 \hypertarget{exact-synthesis-s.stabilize}{%
 \section{\texorpdfstring{Exact synthesis: \code{S.stabilize}}{Exact synthesis: S.stabilize}}\label{exact-synthesis-s.stabilize}}
 
-The method \code{S.stabilize} computes a state-feedback gain and tests
-the stability of the closed-loop system. Check \code{res.check.stable}.
+For the Riccati methods below, \code{S.stabilize} computes a state-feedback
+gain and tests the stability of the closed loop. Check \code{res.check.stable}.
 The method uses the following routines.
 
 \begin{itemize}
@@ -1597,13 +1597,34 @@ This proves exponential mean-square stability of the closed-loop system.
 \hypertarget{sos-synthesis-mvst_stabz_sos}{%
 \section{\texorpdfstring{SOS synthesis: \code{mvst\_stabz\_sos}}{SOS synthesis: mvst\_stabz\_sos}}\label{sos-synthesis-mvst_stabz_sos}}
 
-For impulsive systems, the SOS program accounts for the specified
-scheduled and spontaneous jumps. \code{mvst\_stabz\_sos} searches (SOSTOOLS + SeDuMi) for a stabilizing gain by the
-bounded-real change of variables of the mathematical setting, covering every
-dwell-time type of the chapter (\code{'arbitrary'}, \code{'discrete'}, \code{'periodic'},
-\code{'minimum'}, \code{'range'}). It returns \code{res.feas}, \code{res.slack}, \code{res.Kfun} (a
-function handle \code{@(tau) -\textgreater{} K(tau)}, the recovered \(U(\tau)Y(\tau)^{-1}\)), and
-\code{res.Kf} (the spontaneous-jump gain).
+For impulsive systems, \code{mvst\_stabz\_sos} uses the change of variables
+described above. The available dwell-time types are \code{'arbitrary'},
+\code{'periodic'}, \code{'minimum'} and \code{'range'}. Use \code{'discrete'} for a
+discrete-time system. Use a finite nonnegative \code{alpha} and a factor
+\code{rho} in \((0,1]\). Check \code{res.feas} before using the gains.
+The single-mode discrete-time and impulsive designs in \code{mvst\_stabilize}
+use this solver. In these cases \code{res.K} gives only the value of the flow
+or discrete-time gain at zero.
+
+Use \code{res.Kfun(tau)} during flows, \code{res.Kffun(tau)} at spontaneous
+jumps and \code{res.KJfun(tau)} at scheduled jumps. The argument \code{tau} is
+the time elapsed since the last scheduled jump or, before the first
+such jump, since the initial time. Evaluate each jump gain just before
+the jump. A scheduled jump resets the timer to zero. A spontaneous
+jump leaves it unchanged.
+
+For a range dwell-time, evaluate \code{res.KJfun} at the actual interval
+length in \([T_{\min},T_{\max}]\). For a periodic or minimum dwell-time,
+the scheduled gain is constant and is also given by \code{res.KJ}.
+For a minimum dwell-time, the flow and spontaneous jump gains remain
+constant after \(T_{\min}\).
+
+When a jump gain can depend on the timer, the corresponding matrix
+\code{res.Kf} or \code{res.KJ} is empty. Use the gain function at each jump.
+For a constant design the matrix is available directly. An absent
+jump channel has an empty function and a zero matrix. Omitting the
+reset for periodic or range dwell-time specifies an identity reset
+with zero scheduled gain.
 
 The example below stabilizes an unstable continuous-time drift with a
 state-multiplicative Brownian channel under the arbitrary-dwell-time (constant
@@ -1613,6 +1634,7 @@ abscissa:
 \begin{lstlisting}[style=matlabstyle]
 sysz = struct('A0',[0 1; 2 0.1], 'B0',[0;1], 'Ac', 0.3*eye(2));
 rz = mvst_stabz_sos(sysz, struct('type','arbitrary'));
+assert(rz.feas);
 K  = rz.Kfun(0);
 absOpen   = max(real(eig(mvst_liftsym([0 1;2 0.1], {0.3*eye(2)}))));
 absClosed = max(real(eig(mvst_liftsym([0 1;2 0.1]+[0;1]*K, {0.3*eye(2)}))));
@@ -1630,8 +1652,30 @@ closed-loop one is negative (mean-square stable), so the synthesized gain is
 certified. \code{mvst\_liftsym} builds the reduced second-moment operator used for the
 check.
 
-This routine requires SOSTOOLS and an SDP backend; \code{S.stabilize} and the case
-study above need only base MATLAB.
+For a discrete-time Markov jump linear system, supply the transition
+matrix \code{P} with one row per source mode. The call \code{res = S.stabilize()}
+then solves coupled LMIs with one gain per observed mode. The entry
+\code{P(i,j)} is the probability of moving from mode \code{i} to mode \code{j}.
+The gain \code{res.K\{i\}} is applied before this transition. A prescribed
+second-moment factor can be set with \code{opts.dwell.rho} in the interval
+$(0,1]$. Its default value is one. On success, \code{res.P\{i\}} is the
+Lyapunov matrix of mode \code{i} and \code{res.check} gives the stability test
+for the coupled closed loop.
+
+These LMI methods require SOSTOOLS and a numerical solver. Check
+\code{res.feas} before using a gain. The field \code{res.solverInfo} gives
+the solver diagnostics. If a solver or verification check fails,
+\code{res.status} identifies the failed check and the gains are empty.
+Such a failure does not establish that the system cannot be stabilized.
+For timer-dependent designs the numerical checks use the Bernstein
+coefficients of the matrix polynomials on successive subintervals.
+The Riccati examples above require only base MATLAB.
+
+In \code{ex\_stabz\_sd\_sos}, the gain printed to three decimal places
+stabilizes the system at the target period 0.800 and at the tested
+period 0.979. Rounding the estimated stability boundary to 0.980
+would give an unstable closed loop. Each test concerns a fixed
+period.
 
 \hypertarget{aperiodic-sampled-data-refresh-gains}{%
 \section{Aperiodic sampled-data refresh gains}\label{aperiodic-sampled-data-refresh-gains}}
@@ -1645,8 +1689,12 @@ window \code{[Tmin, Tmax]}, as a matrix sum-of-squares program in the timer.
 \code{opts.mode} is \code{'scheduled'} (a period-dependent gain \code{K\_J(theta)}), \code{'constant'}
 (a schedule-free gain), or \code{'slack'} (a constant gain with a period-dependent
 certificate, less conservative than \code{'constant'}); \code{opts.deg} is the certificate
-degree. The plant carries \code{A}, \code{Bu}, and optionally the Brownian channels \code{Ac},
-\code{Bc}. It requires SOSTOOLS and an SDP backend.
+degree. For a deterministic plant, supply \code{A} and \code{Bu}.
+For $q$ Brownian motions, also supply \code{Ac} and \code{Bc} of respective
+sizes $n\times n\times q$ and $n\times m\times q$. The two matrices
+on page $l$ correspond to the same Brownian motion. For input diffusion
+alone, set \code{Ac = zeros(n,n,q)}. For state diffusion alone, set
+\code{Bc = zeros(n,m,q)}. The solver requires SOSTOOLS and an SDP backend.
 
 \begin{lstlisting}[style=matlabstyle]
 plant = struct('A',[0 1;2 0.1],'Bu',[0;1],'Ac',0.2*eye(2),'Bc',0.1*[0;1]);
@@ -1658,9 +1706,11 @@ fprintf('feas=%d slack=%.4g\n',r.feas,r.slack);
 feas=1 slack=0.005661
 \end{lstlisting}
 
-\code{res.feas} and \code{res.slack} are the feasibility flag and certificate slack,
-\code{res.KJfun} the gain as a function of the period, and \code{res.KJ} a representative
-value of it (see \code{help mvst\_stabz\_sd\_range} for the exact convention).
+Use a finite nonnegative \code{alpha} and a factor \code{rho} in \((0,1]\).
+Check \code{res.feas} before using the gain. The solver checks the
+flow and jump inequalities numerically over the sampling interval using
+the Bernstein coefficients of the recovered matrix polynomials. Evaluate \code{res.KJfun} at the actual period.
+The matrix \code{res.KJ} is empty when the gain may vary with the period.
 
 
 \hypertarget{chap:05-optimal-control}{%
@@ -1957,14 +2007,21 @@ SOSTOOLS and an SDP backend; the Riccati horizons need only base MATLAB.
 \hypertarget{mvst_oc_dwell-causal-minimum-and-range-dwell-time-control}{%
 \subsection{\texorpdfstring{\code{mvst\_oc\_dwell}: causal minimum and range dwell-time control}{mvst\_oc\_dwell: causal minimum and range dwell-time control}}\label{mvst_oc_dwell-causal-minimum-and-range-dwell-time-control}}
 
-\code{res = mvst\_oc\_dwell(md, jump, opts)} computes the causal optimal control of a
-single-cone linear impulsive system whose inter-jump times obey a minimum or a
-range dwell-time constraint. \code{md} is a mode struct from \code{mvst\_mode} (flow data
-\code{A,B,Q,R}), \code{jump} carries the reset \code{J}, the jump input \code{Bd}, and the jump cost
-\code{Qd}, \code{Rd}; \code{opts.dwell} is \code{'min'} or \code{'range'} with \code{opts.Tmin} (and
-\code{opts.Tmax}), and \code{opts.X10} the initial second moment. The certificate is the
-fixed point of the backward flow integration of the differential Riccati
-equation composed with the jump Riccati map.
+\code{res = mvst\_oc\_dwell(md, jump, opts)} computes a causal feedback and tests
+sufficient conditions for a cost bound. The bound may exceed the optimal cost.
+Use a mode from \code{mvst\_mode} or a function \code{md(tau)} of elapsed time.
+The constant jump data are \code{J}, \code{Bd}, \code{Qd} and \code{Rd}. Use positive definite
+control pivots. Set \code{opts.X10} to the initial second moment.
+
+For \code{opts.dwell = 'min'} the data must be constant from \code{opts.Tmin} onward.
+The solver alternates the jump Riccati map and backward flow integration
+over the minimum dwell-time. At each jump it evaluates the cost with
+the computed gain to avoid cancellation in the Riccati update.
+It checks the free-phase inequality and
+keeps the flow gain constant from \code{opts.Tmin} onward. For \code{'range'} it
+continues the integration forward to \code{opts.Tmax} and checks the relaxed
+jump inequality at \code{max(opts.ngrid,25)} equally spaced times.
+The default value of \code{opts.ngrid} is 200.
 
 \begin{lstlisting}[style=matlabstyle]
 md   = mvst_mode([-1 0.5;0 -0.8],[0;1],eye(2),1);
@@ -1977,11 +2034,64 @@ fprintf('Jbound=%.4f feas=%d Kd=%s\n',r.Jbound,r.feas,mat2str(r.Kd,4));
 Jbound=1.0655 feas=1 Kd=[-0.0974 -0.4166]
 \end{lstlisting}
 
-\code{res.Jbound} is the certified cost bound realized by the recovered policy for
-every admissible dwell-time sequence, \code{res.P0} the certificate at the start of a
-dwell-time interval, \code{res.Kc} and \code{res.Kd} the flow and jump gains. As \code{Tmin} grows,
-\code{res.P0} converges to the infinite-horizon solution of \code{mvst\_care\_ct}.
+\code{res.P0} is the matrix at the start of the interval and \code{res.Kc(tau)}
+is the flow gain. The jump gain is \code{res.Kd} for minimum dwell-time
+and \code{res.Kd(tau)} for range dwell-time. With the constant jump data
+used here the latter function returns the same matrix at every jump.
 
+Check \code{res.feas} before using the gains or the cost estimates.
+A true value corresponds to \code{res.status = 'passed'}. The status
+\code{'violated'} indicates a violation of the tested inequality for the
+computed candidate. The status \code{'inconclusive'} indicates that the
+numerical checks could not establish the bound. In either case
+\code{res.feas} is false and both \code{res.Jbound} and \code{res.rho} are empty.
+Neither outcome rules out another feasible solution.
+
+The iteration stops when the relative change in the Frobenius norm
+is at most \code{min(opts.tol,1e-9)}. A small change can occur far from a
+fixed point. The solver therefore evaluates the returned gains over
+repeated intervals of length \code{opts.Tmin}. In an orthonormal basis
+of symmetric matrices, the backward map for these fixed gains is
+\code{p \ensuremath{\to} M*p + b}. The solver requires the spectral radius of \code{M} to
+be less than one. It also requires the smallest singular value of
+the identity minus \code{M} to exceed \code{1e-7*max(1,norm(M))}. It compares
+the cost matrix obtained from this linear system and the result
+of another Riccati step with \code{res.P0}. In each direction the absolute
+difference must be at most \code{1e-6} times the mean of the two quadratic
+forms. These additional checks can reject a valid solution, for
+instance when some states incur no cost.
+
+The free-phase or relaxed jump inequality must also pass. The solver
+rejects positive eigenvalues and treats nonzero eigenvalues within
+\code{1e-8} times the sum of the norms of the terms as inconclusive
+unless a larger positive eigenvalue already violates the inequality.
+The free-phase test also evaluates the inequality with the returned
+gain to check for cancellation. At equality with a nonzero terminal
+matrix, the solver checks for exponential decay of the frozen system
+unless the norm bound is zero. It requires a
+decay rate greater than \code{1e-8} times an upper bound on the norm of
+the generator before cancellation. On the finite timer interval, the
+solver also checks that the product of this norm bound, the interval
+length and machine precision does not exceed \code{1e-8} at the sampled
+times. If a cross weight is present, the running cost under the computed
+gain must be at least $10^{-8}$ times the sum of the state and
+input costs in each direction at these times. Otherwise cancellation
+can conceal a positive cost. These are conservative numerical safeguards.
+For range dwell-time the inequality must hold between grid points
+as well. The solver checks only the grid.
+
+With zero additive forcing, \code{res.Jbound} estimates the bound obtained
+by pairing \code{res.P0} with \code{opts.X10}.
+
+For \code{opts.mode = 'average'}, \code{res.rho} estimates the average cost bound
+by quadrature. Set \code{opts.W} and \code{opts.Wjp} to the flow and jump forcing.
+For minimum dwell-time, specify the constant tail \code{opts.Winf} and the
+limiting jump rate \code{opts.nu}. They default to the forcing at \code{opts.Tmin}
+and \code{1/opts.Tmin}, respectively. For range dwell-time, \code{opts.mu} is the
+limiting probability density of the interval lengths, uniform by default.
+The rate is the reciprocal of the mean length. A supplied rate must agree
+with this value. If the two limits coincide, every interval has that
+length and the density is ignored.
 
 \hypertarget{chap:06-steering}{%
 \chapter{Steering}\label{chap:06-steering}}
@@ -2230,138 +2340,148 @@ self-contained.
 \hypertarget{mathematical-setting-6}{%
 \section{Mathematical setting}\label{mathematical-setting-6}}
 
-\textbf{The system with a port.} Add a disturbance input \code{w} and a performance
-output \code{z} to the matrix-valued system:
+\textbf{The system with a port.} Consider the stochastic system with disturbance
+\(w\) and performance output \(z\) given on flows by
 
 \[
-\mathrm{d}x = (A x + B_w w)\,\mathrm{d}t
-   + \sum_l (A_l x + D_{w,l} w)\,\mathrm{d}W_l ,
+\mathrm{d}x = (A x + B_w w)\mathrm{d}t
+   + \sum_l (A_l x + D_{w,l} w)\mathrm{d}W_l ,
 \qquad
 z = C x + D_w w .
 \]
 
-The toolbox carries \code{A} (\code{A0}), the disturbance input \code{Bw}, the performance
-output \code{C}, the feedthrough \code{Dw}, and, when present, the multiplicative and jump
-channels. All second-order information is again carried by the joint
-second-moment matrix \code{X = X\^{}* \textgreater{}= 0}, and every quantity below is \textbf{linear} in
-\code{X}.
+As in \protect\hyperlink{chap:02-systems}{Systems}, the \(W_l\) are independent standard Wiener
+processes. The toolbox fields are \code{A0}, \code{Bw}, \code{Ac}, \code{Dwc}, \code{C} and \code{Dw}.
+Let \(\zeta=\operatorname{col}(x,w)\), \(X=\mathbb{E}[\zeta\zeta^*]\) and
+\(X_1=\mathbb{E}[xx^*]\). At a scheduled jump, \(X(t_k^-)\) is formed with
+the pre-jump state and the discrete disturbance at \(t_k\).
 
-\textbf{The supply rate.} Dissipativity meters the power crossing the \code{(w,z)} port
-through a quadratic \textbf{supply rate}, written compactly as a linear functional of
-\code{X}:
-
-\[
-\sigma(w,z) = \langle M, X\rangle ,
-\qquad
-M = M^{*} =
-\begin{bmatrix} Q_s & S_s \\ S_s^{*} & R_s \end{bmatrix}
-  (\text{indefinite, in the state/disturbance partition}).
-\]
-
-The decisive modelling choice is that \code{M} carries \textbf{no sign}: the right
-indefinite signature recovers each classical supply. In vector terms
-\code{sigma(w,z) = [x;w]\^{}* M [x;w]}, and \code{M} is built from the port weights and the
-output map. Throughout, \(\operatorname{He}(N) = N + N^{*}\) (the doubled
-Hermitian-part operator of \protect\hyperlink{chap:02-systems}{Systems}) and
-\(\widetilde C = \begin{bmatrix} C & D_w \end{bmatrix}\) is the \textbf{stacked output map}, so that
-\(z = \widetilde C [x;w]\).
-
-\textbf{The storage and the dissipation inequality.} A \textbf{linear storage function}
-is \code{V(X) = \textless{}-P, X\textgreater{}} for a Hermitian \code{P} (no sign imposed; the sign convention
-\code{-P} makes the available storage equal to \code{\textless{}-P(0), X\_0\textgreater{}}). The system is
-\textbf{dissipative} with respect to \code{M} when stored energy never grows faster than
-the supply delivers, i.e. the dissipation inequality
+\textbf{The supply rate.} For a Hermitian matrix \(M\) of arbitrary sign, the flow
+supply rate is
 
 \[
-V\big(X(t_1)\big) - V\big(X(t_0)\big)  \le  \int_{t_0}^{t_1} \sigma\,\mathrm{d}t
+\sigma_f=\langle M,X\rangle=\mathbb{E}[\zeta^*M\zeta],
+\qquad M=\begin{bmatrix}Q_s&S_s\\ S_s^*&R_s\end{bmatrix}.
 \]
 
-holds along every admissible trajectory. Differentiating gives the pointwise
-form \code{d/dt \textless{}-P,X\textgreater{} \textless{}= \textless{}M,X\textgreater{}}.
+The supply at a scheduled jump is \(\sigma_k=\langle M_k,X(t_k^-)\rangle\).
+For the matrix-valued system, the same pairings apply to every admissible
+\(X\succeq0\) with state block \(X_1\).
 
-\textbf{The mean-square hybrid \code{L2 x ell2} gain.} For the disturbance-to-output map,
-the performance measure is the \textbf{(mean-square) hybrid \code{L2 x ell2} gain}: the
-smallest \code{gamma \textgreater{}= 0} such that
+\textbf{The storage and the dissipation inequality.} Along every admissible
+trajectory, a linear storage function satisfies
 
 \[
-\lVert z\rVert_{L_2\times\ell_2} \le \gamma \lVert w\rVert_{L_2\times\ell_2}
+V(t)=\langle -P(t),X_1(t)\rangle,
+\qquad \dot V(t)\le\sigma_f(t),
+\qquad V(t_k^+)-V(t_k^-)\le\sigma_k,
 \]
 
-along every trajectory started from rest (\code{X\_1(0) = 0}), where the hybrid norm
-splits into a flow (\code{L2}) energy and a jump (\code{ell2}) energy,
+where the inequalities hold almost everywhere on flows and at every jump,
+respectively. The Hermitian matrix \(P\) has no prescribed sign. It is
+Lipschitz on each flow interval and right-continuous with left limits
+at jumps. Hence, for \(t\ge s\),
+
+\[
+V(t)-V(s)\le\int_s^t\sigma_f(u)\mathrm{d}u+\sum_{s<t_k\le t}\sigma_k.
+\]
+
+With zero terminal supply, the \textbf{available storage} \(V_a(s,Y)\) is the
+supremum of the extracted supply (the negative of the right-hand side)
+over all finite horizons and admissible trajectories with \(X_1(s)=Y\).
+Infinite-horizon dissipativity means that \(V_a(s,Y)\) is finite for every
+\(Y\succeq0\). Any linear storage with \(S=-P\succeq0\) gives the bound
+\(V_a(s,Y)\le\langle S(s),Y\rangle\). Equality need not hold.
+
+\textbf{The mean-square hybrid gain.} The gain is the smallest \(\gamma\ge0\)
+such that
+
+\[
+\lVert z\rVert_{L_2\times\ell_2}\le\gamma\lVert w\rVert_{L_2\times\ell_2}
+\]
+
+for every admissible trajectory with \(X_1(0)=0\) and finite input energy.
+For the gain and (S), start at time zero after any initial jump and
+number only subsequent jumps. If no such bound exists, the gain is \(+\infty\). For the stochastic system,
 
 \[
 \lVert z\rVert^2_{L_2\times\ell_2}
-   = \mathbb{E}\left[\int_0^\infty  z_c^{*}z_c\,\mathrm{d}t
-     + \sum_{k\ge 1} z_{d,k}^{*}z_{d,k}\right].
+   =\mathbb{E}\left[\int_0^\infty z_c^*z_c\mathrm{d}t
+     +\sum_{k\ge1}z_{d,k}^*z_{d,k}\right],
 \]
 
-For a purely continuous-time system the jump sum is empty and this is the usual
-mean-square \code{L2} gain, the state-space face of the \code{H\_infinity} norm.
+and similarly for \(w\). Absent channels contribute zero. For general
+matrix trajectories the energies are evaluated using the corresponding
+pairings with \(X\) on flows and \(X(t_k^-)\) at jumps. For a stable
+deterministic continuous-time LTI system, the induced \(L_2\)-gain of
+the vector system equals the
+\(H_\infty\) norm of the transfer matrix. When internal stability is required
+for the stochastic system, we impose mean-square stability. A Hurwitz
+drift matrix alone does not ensure this property.
 
-\textbf{The two supplies.} Two indefinite signatures recur:
-
-\begin{itemize}
-\tightlist
-\item
-  \textbf{\code{L2}-gain (bounded real):} \code{sigma = gamma\^{}2 |w|\^{}2 - |z|\^{}2}, whose supply
-  matrix in the state/disturbance partition is
-\end{itemize}
+\textbf{The two supplies.} Let \(m\) be the dimension of \(w\),
+\(\widetilde C=\begin{bmatrix}C&D_w\end{bmatrix}\) and
+\(\operatorname{He}(N)=N+N^*\). For the bounded-real supply,
 
 \[
-M = \begin{bmatrix} 0 & 0 \\ 0 & \gamma^2 I \end{bmatrix} - \widetilde C^{*}\widetilde C
-  = \begin{bmatrix} -C^{*}C & -C^{*}D_w \\ -D_w^{*}C & \gamma^2 I - D_w^{*}D_w \end{bmatrix}.
+\sigma_f=\mathbb{E}[\gamma^2\lVert w\rVert^2-\lVert z\rVert^2],
+\qquad
+M=\begin{bmatrix}0&0\\0&\gamma^2 I_m\end{bmatrix}-\widetilde C^*\widetilde C.
 \]
 
-The system is dissipative with this \code{M} exactly when its \code{L2}-gain is at most
-\code{gamma}.
+The jump supply uses the corresponding discrete signals. If there is no
+discrete disturbance, it reduces to \(-\mathbb{E}[\lVert z_{d,k}\rVert^2]\). A nonnegative
+linear storage certifies dissipativity and hence the gain bound from rest.
+Proposition 8.6.6 of the book derives dissipativity from the gain bound
+for the matrix-valued system under the decomposition hypothesis (S).
+Each admissible \(X\) must decompose into admissible trajectories
+\(X=X_0+X_r\), with \(X_r\) starting from rest and the supply extracted along
+\(X_0\) bounded above by
+\(c\lVert X_1(0)\rVert\) uniformly over all trajectories and finite horizons.
 
-\begin{itemize}
-\tightlist
-\item
-  \textbf{Passivity:} \code{sigma = 2\textbackslash{}Re\textbackslash{}langle z, w\textbackslash{}rangle}, i.e.
-\end{itemize}
+For passivity, \(z\) and \(w\) have the same dimension and
 
 \[
-M = \begin{bmatrix} 0 & C^{*} \\ C & \operatorname{He}(D_w) \end{bmatrix}.
+\sigma_f=2\operatorname{Re}\mathbb{E}[z^*w],
+\qquad
+M=\begin{bmatrix}0&C^*\\C&\operatorname{He}(D_w)\end{bmatrix}.
 \]
 
-Strict refinements subtract an \textbf{input-strict} index \code{nu I} from the
-\code{w}-block and an \textbf{output-strict} index \code{rho} times the output quadratic.
+The same formula applies at a jump port. On flows, input and output strictness
+subtract \(\nu I_m\) from the disturbance block and
+\(\rho\widetilde C^*\widetilde C\) from \(M\), respectively.
 
-\textbf{The KYP certificate.} Dissipativity is certified by a storage matrix \code{P}
-(equivalently \code{S = -P \textgreater{}= 0}) for which the augmented flow operator is positive
-semidefinite:
+\textbf{The KYP certificate.} For the flow model above and a constant
+\(P\preceq0\), the flow inequality is certified by
 
 \[
 \mathcal{C}_M(P) =
 \begin{bmatrix}
   \operatorname{He}(A^{*}P) + \sum_l A_l^{*}P A_l + Q_s &
-  P B_w + \sum_l A_l^{*}P D_{w,l} + S_s \\[2pt]
+  P B_w + \sum_l A_l^{*}P D_{w,l} + S_s \\
   \ast & \sum_l D_{w,l}^{*}P D_{w,l} + R_s
-\end{bmatrix} \succeq 0 ,
+\end{bmatrix} \succeq 0 .
 \]
 
-where the blocks of \code{M} are \textbf{added} according to the chosen supply, matching
-\(\mathcal{C}_M = \mathcal{F}^{*}(P) + M\) of the book and the \code{flow\_cM} assembly
-in \code{mvst\_diss\_sos}. As a scalar sanity check, take the \code{L2}-gain supply with no
-feedthrough (\code{Dw = 0}) and no multiplicative channel: the \code{(2,2)} block reduces
-to \(R_s = \gamma^2\), which is positive, so the certificate can be feasible.
-Writing a minus there would force \(-\gamma^2 < 0\) and make the LMI infeasible
-for every \code{gamma}. For the \code{L2}-gain supply this is the matrix bounded-real
-lemma; for passivity it is the matrix positive-real (KYP) lemma. \textbf{Standing
-assumptions:} \code{A} Hurwitz
-(mean-square stable) for the gain to be finite; \code{Q \textgreater{}= 0}, \code{R \textgreater{} 0} where the
-supply requires them.
+For a time-varying \(P\preceq0\), add \(\dot P\) to the state block, as in
+\code{flow\_cM} in \code{mvst\_diss\_sos}. For a scheduled reset
+\(x^+=Jx^-+B_d w_d\), the corresponding jump condition is
+
+\[
+\begin{bmatrix} J & B_d \end{bmatrix}^* P(t_k^+)
+\begin{bmatrix} J & B_d \end{bmatrix}
+-\begin{bmatrix} P(t_k^-)&0\\0&0\end{bmatrix}+M_k\succeq0.
+\]
+
+In the absence of a discrete disturbance, only the state block is needed.
 
 \hypertarget{supply-rate-convention-in-the-toolbox}{%
 \section{Supply-rate convention in the toolbox}\label{supply-rate-convention-in-the-toolbox}}
 
-\code{mvst\_diss\_sos} selects between the two supplies with
-\code{supply.type = 'l2gain' | 'passivity'}. The \code{'l2gain'} supply builds the \code{M}
-above with \code{gamma} either fixed (\code{mode = 'feas'}) or minimized
-(\code{mode = 'gamma'}); the \code{'passivity'} supply builds the port-power \code{M}, with the
-strict indices \code{nu} and \code{rho} available as fields.
+In \code{mvst\_diss\_sos}, set \code{supply.type} to \code{'l2gain'}, \code{'passivity'} or \code{'qsr'}.
+For \code{'passivity'}, \code{nu} and \code{rho} apply to the flow port. For strictness
+at scheduled jumps as well, specify the quadratic supply with \code{'qsr'}
+and the jump weights \code{Qk}, \code{Sk} and \code{Rk}.
 
 \hypertarget{exact-l2-gain-s.l2gain}{%
 \section{\texorpdfstring{L2-gain: \code{S.l2gain}}{L2-gain: S.l2gain}}\label{exact-l2-gain-s.l2gain}}
@@ -2386,6 +2506,11 @@ matrices are zero. In particular, \code{Dwc} may be specified alone.
 The shooting method tests a finite interval of length \code{res.info.Thoriz}
 (default 60). A finite-horizon estimate need not be an upper bound on
 the infinite-horizon gain.
+
+For a sampled output, \code{mvst\_l2gain\_sd\_hybrid} checks the pivot after
+each backward jump and on the polynomial interpolant of each integration
+step. The bisection tolerance does not bound the integration error.
+Failure to find a feasible upper bound raises an error.
 
 \hypertarget{passivity-by-frequency-sweep-mvst_passivity_ct}{%
 \section{\texorpdfstring{Passivity by frequency sweep: \code{mvst\_passivity\_ct}}{Passivity by frequency sweep: mvst\_passivity\_ct}}\label{passivity-by-frequency-sweep-mvst_passivity_ct}}
@@ -2416,19 +2541,24 @@ test and is the recommended entry point.
 \hypertarget{dissipativity-sos-mvst_diss_sos}{%
 \section{\texorpdfstring{Dissipativity SOS: \code{mvst\_diss\_sos}}{Dissipativity SOS: mvst\_diss\_sos}}\label{dissipativity-sos-mvst_diss_sos}}
 
-\code{mvst\_diss\_sos(sys, supply, dwell, mode)} solves the dual dissipativity DLMIs as
-a matrix-SOS program in the timer, covering the \code{L2}-gain and passivity supplies
-and every dwell-time type of the chapter. The storage certificate is the dual
-variable of the chapter (storage matrix \code{S = -P \textgreater{}= 0}); the routine poses
-\code{C\_M(P) \textgreater{}= 0} on flow (and its jump counterpart at resets) as a matrix sum of
-squares. \code{mode} is \code{'gamma'} (the supply level is the free variable, minimized)
-or \code{'feas'} (only certify feasibility at a fixed level).
+\code{mvst\_diss\_sos(sys, supply, dwell, mode)} tests dissipativity for one mode
+by a sum-of-squares program. Pass a structure with \code{A0}, a mode from
+\code{mvst\_mode}, or a system from \code{mvst\_system} containing one mode.
+Specify the disturbance, output, noise and reset matrices on the mode or
+on the system. If both specify a nonempty value for a field, the values
+must agree. Zero counts as a supplied value. Use \code{Bw} for the disturbance
+and \code{B} for the control. For several modes, pass mode-indexed \code{A0}, a common \code{Bw} and
+common or mode-dependent \code{C} directly to \code{mvst\_diss\_sos\_modes}.
+
+For the L2-gain, \code{'gamma'} uses bisection. At a fixed supply, \code{'feas'}
+requires positive common slack and checks the storage \code{S = -P} and the
+original inequalities numerically. A passive system with zero feedthrough
+can fail this stricter test.
 
 \hypertarget{l2-gain-supply-compared-to-the-exact-gain}{%
 \subsection{L2-gain supply, compared to the exact gain}\label{l2-gain-supply-compared-to-the-exact-gain}}
 
-Under the arbitrary-dwell-time (constant certificate, CT LTI) regime the SOS dual
-reproduces the exact bounded-real gain:
+Compare the estimates from constant storage and Riccati integration with the exact gain.
 
 \begin{lstlisting}[style=matlabstyle]
 A = [-3 0;0 -3]; Bw=[0;1]; C=[0.5 1]; Dw=0.5;
@@ -2462,12 +2592,11 @@ fprintf('passivity feasible=%d\n', rp.feas);
 passivity feasible=1
 \end{lstlisting}
 
-The \code{dwell} struct extends to \code{'discrete'}, \code{'periodic'} (\code{Tbar}), \code{'minimum'}
-(\code{Tbar}), and \code{'range'} (\code{[Tmin,Tmax]}), and the system may carry
-state-multiplicative (\code{Ac}, \code{Dwc}), Poisson (\code{Jf}, \code{lamf}, \code{Bdf}), and jump
-(\code{J}, \code{Bd}, \code{CJ}, \code{DJ}) data. The multi-mode variant is \code{mvst\_diss\_sos\_modes}.
-This routine requires SOSTOOLS and an SDP backend; \code{S.l2gain} and
-\code{mvst\_passivity\_ct} need only base MATLAB.
+Use \code{Tbar} for \code{'periodic'} or \code{'minimum'} and \code{Tmin} and \code{Tmax} for \code{'range'}.
+The \code{'discrete'} case needs no timer. Pair \code{Ac} and \code{Dwc} by channel.
+Missing trailing matrices are zero. Use \code{Jf}, \code{lamf} and \code{Bdf} for Poisson
+resets and \code{J}, \code{Bd}, \code{CJ} and \code{DJ} for scheduled jumps. The routine
+requires SOSTOOLS and a compatible solver.
 
 \hypertarget{worked-case-study-compute-an-l2-gain-exactly-then-certify-it-by-sos}{%
 \section{Worked case study: compare three L2-gain calculations}\label{worked-case-study-compute-an-l2-gain-exactly-then-certify-it-by-sos}}
@@ -2544,11 +2673,23 @@ conclude (\code{res.regular = false}).
 \hypertarget{mvst_isp_margin_ct-input-strict-passivity-index}{%
 \subsection{\texorpdfstring{\code{mvst\_isp\_margin\_ct}: input-strict-passivity index}{mvst\_isp\_margin\_ct: input-strict-passivity index}}\label{mvst_isp_margin_ct-input-strict-passivity-index}}
 
-\code{[nu, P] = mvst\_isp\_margin\_ct(A, Bw, C, Dw, Cc, Dwc, opts)} returns the largest
-\code{nu} such that the Ito system \code{dx = (A x + Bw w) dt + sum\_l (Cc\{l\} x + Dwc\{l\} w) dW\_l}, \code{z = C x + Dw w} is dissipative for the supply \code{He(w'z) - nu |w|\^{}2}, by an
-SOS (constant-certificate) program; \code{Cc} and \code{Dwc} are cells (possibly empty).
-Without noise, \code{nu} equals the minimum over frequency of the smallest
-eigenvalue of \code{G(jw) + G(jw)'} (the convention shared with \code{mvst\_passivity}).
+\code{[nu, P] = mvst\_isp\_margin\_ct(A, Bw, C, Dw, Cc, Dwc, opts)} returns a
+numerical lower bound on the largest input passivity index for a square
+port. The routine checks the original inequality for the storage \code{S = -P}
+and the supply \(2w^Tz-\nu w^Tw\).
+The state and output equations are
+\[
+  dx=(Ax+B_w w)dt+\sum_l(C_{c,l}x+D_{wc,l}w)dW_l,
+  \qquad z=Cx+D_w w.
+\]
+The cells \code{Cc} and \code{Dwc} use the same channel order. Either cell array may be empty.
+
+If the numerical solve fails and the state diffusion is zero, the routine
+also tests the lossless equations for the drift. With disturbance diffusion
+this additional test requires controllability of \code{(A,Bw)} and includes
+the diffusion contribution in the input block. Rounding can prevent
+verification of an equality. An error with identifier
+\code{mvst:isp\_margin\_ct:unverified} leaves feasibility undecided.
 
 \begin{lstlisting}[style=matlabstyle]
 nu = mvst_isp_margin_ct([-1 0.5;0 -2],[1;0.5],[1 1],2,{},{});
@@ -2559,8 +2700,8 @@ fprintf('nu=%.4f\n',nu);
 nu=4.0000
 \end{lstlisting}
 
-A positive \code{nu} certifies input strict passivity; \code{P} (second output) is the
-constant storage certificate.
+A positive \code{nu} certifies input strict passivity. A nonpositive lower
+bound alone does not exclude it.
 
 \hypertarget{mvst_qsr_supply-quadratic-supply-contract}{%
 \subsection{\texorpdfstring{\code{mvst\_qsr\_supply}: quadratic supply contract}{mvst\_qsr\_supply: quadratic supply contract}}\label{mvst_qsr_supply-quadratic-supply-contract}}
@@ -2928,9 +3069,12 @@ costs are opposite, as expected.
 iteration the periodic HJI Riccati equation of the zero-sum game on a
 sampled-data plant whose control is held between samples of period \code{Tp}
 (\code{Dwc} is the optional disturbance-multiplicative noise matrix, \code{[]} for none).
-\code{[gstar,lo] = mvst\_game\_gamma\_sd\_held(A,Bu,Bw,Q,Ru,Tp,Dwc)} bisects the
-critical level, returning the accepted upper endpoint and the last rejected
-trial. Rejection may also result from lack of convergence.
+\code{[gstar,lo,out] = mvst\_game\_gamma\_sd\_held(A,Bu,Bw,Q,Ru,Tp,Dwc)} estimates
+the stabilizing level by bisection. The accepted level is \code{gstar} and
+\code{lo} is the last rejected trial, or zero if all trials passed. The search
+stops at the requested relative width or after 100 bisections. A rejection
+can result from the iteration limit or a small positive pivot. The two
+numbers need not bracket the exact infimum.
 
 \begin{lstlisting}[style=matlabstyle]
 A=[-1 0.5;0 -2]; Bu=[1;0.5]; Bw=[0.3;0.6]; Q=eye(2); Ru=1; Tp=0.2;
@@ -2943,10 +3087,46 @@ fprintf('gstar=%.4f ok=%d reason=%s Ku=%s\n',gstar,o.ok,o.reason,mat2str(o.Ku,4)
 gstar=0.3839 ok=1 reason=converged Ku=[-0.4623 -0.2479]
 \end{lstlisting}
 
-\code{out.ok} is true when the iteration converged with the Isaacs conditions in
-force; \code{out.reason} otherwise names the failure (\code{'escape'}, \code{'isaacs\_flow'},
-\code{'isaacs\_jump'}, \code{'blowup'}, \code{'maxiter'}). \code{out.Ku} is the sample-time gain.
+The iteration starts at zero and uses complete periods. Each period
+includes the initial sample and excludes the terminal sample. The solver
+scales the state in an eigenbasis of \code{Q} and checks the relative change of
+the plant block. An extra period gives the jump error \code{out.jumpRes} in
+the original coordinates. The relative correction \code{out.correction} is
+computed from the linearization of the period map in scaled coordinates.
+Both relative tests use \code{tol} (default \code{1e-10}).
 
+\code{out.ok} requires convergence, a positive control pivot, a flow pivot
+above the numerical margin and both spectral radii below one. The margin
+for the flow pivot divided by the squared disturbance level is the square
+root of the relative integration tolerance. The state transition with
+zero disturbance gives \code{out.controlRadius}. The second moment with both
+Riccati gains gives \code{out.jointRadius}. The sample gain is \code{out.Ku}.
+These tests do not establish that the maximizing gain attains the value.
+
+On failure, \code{out.reason} is \code{'escape'}, \code{'isaacs\_flow'}, \code{'isaacs\_jump'},
+\code{'blowup'}, \code{'maxiter'} or \code{'verification'}. Near the critical level,
+increase \code{Nmax} and compare the estimates.
+
+
+\subsection{Games with Poissonian jumps}
+Supply the reset matrices and rates in \code{Jc} and \code{lam}. The optional
+cells \code{BuJc}, \code{BwJc} and \code{Rdc} give the jump control and disturbance
+matrices and the control weights. For each active reset,
+\code{mvst\_game\_dre\_ct\_poisson} checks the strict signs of both diagonal
+blocks at the integration nodes. It raises an error if a check fails or
+the integration stops early.
+
+With zero terminal weight, \code{mvst\_game\_gamma\_ct\_poisson} searches over
+the prescribed horizon. It rejects trials if the matrix norm reaches
+$10^6$ or the norm in scaled coordinates exceeds $10^{12}$. The default
+relative tolerance is $10^{-3}$. Specifying \code{rtol} also sets the default
+lower margin on the disturbance pivot divided by $\gamma^2$ to $10^{-6}$
+instead of zero. Use \code{threl} to set this margin explicitly.
+
+The routine returns an accepted level or raises an error if none is found.
+Check \code{info.converged} for the requested relative width. \code{info.lo} is the
+last rejected level or zero if there was none. Numerical rejection does
+not prove infeasibility.
 
 \hypertarget{chap:09-dissipative-synthesis}{%
 \chapter{Dissipative synthesis}\label{chap:09-dissipative-synthesis}}
@@ -2960,71 +3140,62 @@ the chapter is self-contained.
 \hypertarget{mathematical-setting-8}{%
 \section{Mathematical setting}\label{mathematical-setting-8}}
 
-\textbf{The problem.} Given the ported system
-
+Consider the system
 \[
-\mathrm{d}x = (A x + B_u u + B_w w)\,\mathrm{d}t
-   + \sum_l (A_l x + B_l u)\,\mathrm{d}W_l ,
-\qquad z = C x + D_u u + D_w w ,
+\begin{aligned}
+\mathrm{d}x&=(Ax+B_u u+B_w w)\mathrm{d}t
+ +\sum_{l=1}^q (A_l x+B_l u+B_{w,l}w)\mathrm{d}W_l,\\
+z&=Cx+D_u u+D_w w.
+\end{aligned}
 \]
+We seek a flow gain $K$ and, for systems with jumps, a jump gain $K_J$
+such that the closed loop is dissipative for the prescribed supply.
+The flow control is $u=Kx$. At a jump the controller uses the state
+immediately before the jump. Both gains may depend on the elapsed time.
 
-\textbf{find a state-feedback gain} \code{K} (and, when the system jumps, a jump gain
-\code{K\_J} acting on the pre-jump state) so that the closed loop under
-
+Let $S$ be the positive definite storage matrix and let the supply
+on the flow be given by
 \[
-u = K x ,
-\qquad
-\dot x = (A + B_u K) x + B_w w ,
+\begin{bmatrix}z\\w\end{bmatrix}^*
+\begin{bmatrix}\Pi_1&\Pi_2\\\Pi_2^*&\Pi_3\end{bmatrix}
+\begin{bmatrix}z\\w\end{bmatrix},
+\qquad -\Pi_1=N^*N.
 \]
+Here $N$ has full row rank $\nu$. For the squared gain test,
+$\Pi_1=-I_{p_z}$, $\Pi_2=0$ and $\Pi_3=\gamma^2 I_m$,
+where $p_z$ and $m$ are the dimensions of $z$ and $w$.
+For passivity with output index $\rho\ge0$ and zero input index,
+$p_z=m$, $\Pi_1=-\rho I_m$, $\Pi_2=I_m$ and $\Pi_3=0$.
 
-is \textbf{dissipative} with respect to a prescribed supply, over a chosen dwell-time
-regime. For the \code{L2}-gain supply this means: render the closed loop mean-square
-stable and drive its \code{L2}-gain below a level \code{gamma}, then minimize \code{gamma}.
-
-\textbf{Why it needs convexifying.} The dissipation certificate of the analysis
-chapter, written for the closed loop, is the inequality (schematically)
-
+The product of the storage matrix and the gain in the dissipation
+inequality is bilinear. Define
 \[
-\operatorname{He}\big((A + B_u K)^{*} P\big) + (\text{supply and noise terms}) \preceq 0 ,
+W=S^{-1},\qquad Y=KW,\qquad Y_J=K_J W^-.
 \]
-
-which is \textbf{bilinear} in the storage matrix \code{S = -P} and the unknown gain \code{K}.
-Bilinear matrix inequalities are not convex and cannot be handed to an SDP
-solver directly.
-
-\textbf{The convexifying change of variables.} Following the chapter, one congruences
-the closed-loop inequality by the inverse storage matrix and substitutes new
-variables
-
+A congruence and a Schur complement give the following flow inequality
+for the default setting \code{alpha = 0},
 \[
-W := S^{-1} , \qquad Y := K W , \qquad Y_J := K_J W^{-} ,
-\]
-
-after which the design inequality becomes \textbf{affine} in \code{(W, Y, Y\_J)}, hence an
-LMI (a "synthesis block"). With the shorthands \code{V\_l = A\_l W + B\_l Y} and
-\code{G\_0 = C W + D\_u Y}, the flow synthesis block has the schematic Schur form
-
-\[
-\Phi_f =
 \begin{bmatrix}
-  -\dot W + \operatorname{He}(A W + B_u Y) & B_w - G_0^{*}\Pi_2 & \operatorname{row}_l[V_l^{*}] & (N G_0)^{*} \\
-  \ast & -\Pi_3 - \operatorname{He}(D_w^{*}\Pi_2) & \operatorname{row}_l[\cdot] & (N D_w)^{*} \\
-  \ast & \ast & -I \otimes W & 0 \\
-  \ast & \ast & \ast & -I_\nu
-\end{bmatrix} \preceq 0 ,
+ \Phi_{11}&\Phi_{12}&\operatorname{row}_l[V_l^*]&(NG_0)^*\\
+ *&\Phi_{22}&\operatorname{row}_l[B_{w,l}^*]&(ND_w)^*\\
+ *&*&-I_q\otimes W&0\\
+ *&*&*&-I_\nu
+\end{bmatrix}\preceq0,
 \]
-
-with a matching jump block \code{Phi\_j} at resets, where \code{Pi = [Pi\_1 Pi\_2; Pi\_2\^{}* Pi\_3]}
-is the port weight pricing \code{(z; w)}. The \textbf{convexifiability} condition is
-\code{Pi\_1 \textless{}= 0}; factoring \code{-Pi\_1 = N\^{}\{*\} N} with \code{N} of full row rank (\code{nu} rows),
-the fourth (performance) row and column above carry the output-strict channel
-\code{(N G\_0)\^{}\{*\}}, \code{(N D\_w)\^{}\{*\}} closed by \code{-I\_nu}. For the \code{L2}-gain supply
-\code{Pi\_1 = -I\_pz} (so \code{N = I\_pz}, \code{nu = pz}); for output-strict passivity
-\code{N = sqrt(rho) I}, and for a non-output-strict supply \code{nu = 0} and the fourth row
-and column drop out. Once feasible, the gains are recovered by
-
+where
 \[
-K = Y W^{-1} , \qquad K_J = Y_J (W^{-})^{-1} .
+\begin{aligned}
+ V_l&=A_l W+B_l Y,\qquad G_0=CW+D_uY,\\
+ \Phi_{11}&=-\dot W+AW+B_uY+(AW+B_uY)^*,\\
+ \Phi_{12}&=B_w-G_0^*\Pi_2,\\
+ \Phi_{22}&=-\Pi_3-D_w^*\Pi_2-\Pi_2^*D_w.
+\end{aligned}
+\]
+The block rows with zero dimension are omitted. At a jump the
+inequality involves $W^-$ and $W^+$, the values before and after the
+jump. Recover the gains from
+\[
+K=YW^{-1},\qquad K_J=Y_J(W^-)^{-1}.
 \]
 
 \textbf{The dwell-time scenarios.} The certificate \code{W(tau)} is allowed to depend on a
@@ -3034,11 +3205,11 @@ dwell-time synthesis possible. Four regimes are assembled:
 \begin{itemize}
 \tightlist
 \item
-  \textbf{arbitrary}: fixed jump sequence or CT LTI, constant \code{W};
+  \textbf{arbitrary}: arbitrary jump times or no jumps, constant \code{W};
 \item
-  \textbf{periodic}: inter-jump time \code{= Tp}, flow LMI on \code{[0, Tp]} plus a jump LMI;
+  \textbf{periodic}: inter-jump time \code{= Tbar}, flow LMI on \code{[0, Tbar]} plus a jump LMI;
 \item
-  \textbf{minimum}: inter-jump time \code{\textgreater{}= Tmin}, flow LMI on \code{[0, Tmin]} plus a
+  \textbf{minimum}: inter-jump time \code{\textgreater{}= Tbar}, flow LMI on \code{[0, Tbar]} plus a
   frozen-tail LMI (\code{Wdot = 0}) plus a jump LMI;
 \item
   \textbf{range}: inter-jump time in \code{[Tmin, Tmax]}, flow LMI on \code{[0, Tmax]} plus a
@@ -3056,10 +3227,11 @@ supplies; \code{W(tau) \textgreater{} 0} throughout.
 state-feedback gain \code{K(tau)} (and a jump gain \code{K\_J}) rendering the closed loop
 dissipative with respect to \code{supply} over the dwell-time regime given by \code{dwell}, using exactly
 the \code{W = S\^{}\{-1\}}, \code{Y = K W} convexification above. \code{mode} is \code{'gamma'} (optimize
-the supply level) or \code{'feas'} (certify feasibility at a fixed level).
+the gain level by bisection) or \code{'feas'} (test a fixed supply numerically).
 
-Arguments default to the \code{L2}-gain supply and the arbitrary-dwell-time regime, so the
-one-line form synthesizes the minimal-\code{L2}-gain state feedback:
+By default the routine estimates the \code{L2} gain under the arbitrary
+dwell-time condition. In this example the infimum is zero and
+no finite gain attains it. The value below is a numerical estimate.
 
 \begin{lstlisting}[style=matlabstyle]
 S = mvst.System.ct([0 1;-2 -1], [0;1], 'Bw', eye(2), 'C', [1 0;0 0]);
@@ -3071,86 +3243,91 @@ fprintf('dissyn gammastar=%.6f  feas=%d\n', rs.gammastar, rs.feas);
 dissyn gammastar=0.046472  feas=1
 \end{lstlisting}
 
-\code{res.gammastar} is the certified supply level, \code{res.feas} the feasibility flag,
-\code{res.K} the gain function \code{@(tau) -\textgreater{} K}, \code{res.KJ} the jump gain (empty when
-there is no scheduled jump), \code{res.W} the synthesis certificate \code{@(tau) -\textgreater{} W}, and
-\code{res.S} the storage \code{@(tau) -\textgreater{} S = W\^{}\{-1\} = -P}.
+For a single mode with \code{A0} and \code{B0}, the call
+\code{S = mvst.System.fromstruct(sys)} preserves the control feedthrough
+\code{Du}, the jump disturbance matrix \code{Jw} and the jump feedthrough
+matrices \code{DJu} and \code{DJw} for use by \code{S.dissyn}. The synthesis
+routine rejects multiple modes and conflicting input data.
+
+The fields \code{Bwc} and \code{Dwc} specify the same disturbance diffusion.
+If both are nonempty, they must agree. The routine pairs \code{Ac}, \code{Bc}
+and \code{Bwc} by Brownian channel and fills missing channels with zeros.
+
+Check \code{res.feas} before using the result. If it is true,
+\code{res.gamma} and \code{res.gammastar} give the accepted level.
+The flow gain is \code{res.K} and the jump gain is \code{res.KJ}, which is empty
+when there is no scheduled jump. The functions \code{res.W} and \code{res.S}
+give the inverse storage matrix and the storage matrix, respectively.
+
+When a trial fails in fixed-level mode, or no upper trial passes in
+search mode, \code{res.feas} is false. Both level fields are \code{NaN} and
+\code{res.K}, \code{res.KJ}, \code{res.W} and \code{res.S} are empty. The fields
+\code{res.info.gate.gam} and \code{res.info.gate.reason} give the last trial
+level and the reason for rejection. A rejected trial alone does not
+prove infeasibility.
 
 \hypertarget{the-validation-gate}{%
 \subsection{The validation gate}\label{the-validation-gate}}
 
-This subsection is the one to read. An SDP solver reports "feasible" whenever it
-finds a point satisfying the constraints \textbf{to its own numerical tolerance}, and
-those tolerances can be loose enough to certify garbage: a certificate that is
-barely indefinite, an LMI residual that is small only because the problem is
-badly scaled, or a gain that does not in fact stabilize the true (unrelaxed)
-closed loop. A raw \code{feas = true} from the SDP is therefore not, by itself,
-trustworthy.
+Before extracting a solution, the routine checks the solver status
+and the returned vector of decision variables. It then checks that
+the computed slack exceeds \code{feastol}. Bisection starts only after
+an upper trial passes. Each successful trial replaces the previous
+upper level together with its gains and storage variables.
 
-For this reason \code{feas = true} is \textbf{never} returned on the strength of the SOS
-slack alone. Before returning, the routine recomputes the actual certificate and
-LMI blocks at the returned \code{(W, Y, Y\_J)} and runs four gates:
+The following numerical checks are enabled by default.
 
 \begin{enumerate}
-\def\labelenumi{\arabic{enumi}.}
-\tightlist
-\item
-  \textbf{Certificate positive definiteness.} The certificate \code{W(tau)} is checked to
-  be PD on the timer grid: \code{min eig W(tau) \textgreater{}= epsW/2} at every
-  sample. A near-singular \code{W} (which inverts into an enormous storage matrix)
-  is rejected.
-\item
-  \textbf{LMI residual check.} The flow block (and the frozen-tail block for the
-  minimum-dwell-time regime, and the jump block at resets) is recomputed at the
-  returned variables and checked to be negative semidefinite within \code{restol}.
-  This catches the case where the solver's internal residual was optimistic.
-\item
-  \textbf{Closed-loop stability.} The recovered gain \code{K = Y W\^{}\{-1\}} is fed back and
-  the closed loop's exact lifted spectral abscissa is computed; it must be
-  negative (mean-square stable). A gain that satisfies the LMI numerically but
-  destabilizes the true closed loop is rejected here.
-\item
-  \textbf{Achieved-vs-certified re-analysis.} For the exact continuous-time
-  \code{L2}-gain case, the synthesized closed loop is handed back to the exact
-  bounded-real backend \code{mvst\_l2gain\_ct}, and the \textbf{achieved} gain must be no
-  worse than the certified level, within \code{gaptol}. This is the decisive check:
-  the certificate is only accepted if an independent exact solver confirms the
-  claimed performance.
+\item The smallest eigenvalue of the inverse storage matrix must be at
+   least half of \code{epsW}. In the timer programs the upper bound on this
+   matrix is divided by \code{Rcap}, which must be positive and finite.
+   Rescaling the associated sum-of-squares multiplier preserves the
+   feasible set.
+\item The routine evaluates the flow, frozen and jump inequalities where
+   applicable. It compares the largest eigenvalue of each block with
+   \code{restol} times the larger of one and its Frobenius norm. This tolerance
+   does not bound the error in the gain. At each jump tested, the routine also checks
+   strict dissipation in the original state coordinates with the
+   recovered gain. Timer tests use \code{ngrid} samples, at least two
+   and eleven by default. These checks do not prove the inequalities between
+   successive samples.
+\item In the absence of scheduled jumps, the arbitrary regime also checks
+   that the spectral abscissa of the lifted closed-loop matrix does
+   not exceed \code{stabtol} times the larger of one and its Frobenius norm.
+\item For continuous-time L2 synthesis without scheduled jumps or
+   multiplicative noise, the independent estimate from \code{mvst\_l2gain\_ct}
+   must not exceed the trial level times \code{1 + gaptol}. The default
+   relative tolerance for this comparison is 5 percent.
 \end{enumerate}
 
-A gate failure demotes the level to infeasible, so the gamma-bisection converges
-to a certified level; if nothing passes, \code{res.feas = false} and
-\code{res.info.gate} names the failing gate. In short, \code{feas = true} now means the
-synthesized gain has been re-analyzed by the exact backend and confirmed, not
-merely that an SDP reported a positive slack. The gate diagnostics live in
-\code{res.info.gate}: \code{.ok}, \code{.reason}, \code{.mineigW}, \code{.condW}, \code{.abscissa}, and
-\code{.achieved}. The standalone check \code{mvst\_dissyn\_sos('selftest')} re-runs this
-re-analysis across a battery.
+The returned level is a numerical estimate. Inspect \code{res.info.gate}
+for the results of the checks and \code{res.info.solverinfo} for the solver
+status. Setting \code{validate} to false disables the four checks above.
+The solver status, decision variables and slack are still checked.
 
-The \code{supply} struct accepts the same \code{'l2gain'} / \code{'passivity'} types as the
-analysis routine (see \protect\hyperlink{chap:07-dissipativity}{Dissipativity}), and the \code{dwell}
-struct the same \code{'arbitrary'} / \code{'periodic'} / \code{'minimum'} / \code{'range'} regimes.
+Use \code{'gamma'} only with \code{'l2gain'}. The fixed-supply test
+\code{'feas'} also accepts \code{'passivity'} and \code{'qsr'}. For the latter,
+the output weight \code{Q} must be negative semidefinite.
 
 \hypertarget{worked-case-study-synthesize-inspect-the-gate-close-the-loop-re-analyze}{%
 \section{Worked case study: synthesize, inspect the gate, close the loop, re-analyze}\label{worked-case-study-synthesize-inspect-the-gate-close-the-loop-re-analyze}}
 
-This end-to-end example synthesizes a minimal-\code{L2}-gain state feedback for an
-oscillator whose open-loop gain is high, then opens up the validation gate to
-see what was checked, reconstructs the gain, closes the loop, and re-analyzes it
-with the independent exact backend. The point is to show that the certified
-level is not taken on faith.
+We now compute a state-feedback gain for an oscillator, inspect the
+numerical checks and compare the estimated level with an independent
+calculation for the resulting closed loop.
 
 \begin{lstlisting}[style=matlabstyle]
 A = [0 1; -2 -1]; Bu = [0;1]; Bw = eye(2); C = [1 0; 0 0]; Dw = [0 0; 0 1];
 S  = mvst.System.ct(A, Bu, 'Bw', Bw, 'C', C, 'Dw', Dw);
 rs = S.dissyn();
+assert(rs.feas,rs.info.gate.reason);
 g  = rs.info.gate;
-fprintf('certified gammastar = %.6f   feas=%d   slack=%.2e\n', ...
+fprintf('estimated gammastar = %.6f   feas=%d   slack=%.2e\n', ...
         rs.gammastar, rs.feas, rs.slack);
 fprintf('gate.ok=%d (%s)\n', g.ok, g.reason);
 fprintf('  (1) min eig W  = %.4f   cond(W) = %.1f\n', g.mineigW, g.condW);
 fprintf('  (3) closed-loop spectral abscissa = %.4f\n', g.abscissa);
-fprintf('  (4) achieved gain = %.6f  (<= certified %.6f)\n', g.achieved, rs.gammastar);
+fprintf('  (4) achieved gain = %.6f  (<= trial %.6f)\n', g.achieved, rs.gammastar);
 K   = rs.K(0);
 Acl = A + Bu*K;
 fprintf('gain K = %s\n', mat2str(K,5));
@@ -3162,29 +3339,25 @@ fprintf('independent re-check = %.6f\n', reanalysis);
 \end{lstlisting}
 
 \begin{lstlisting}[style=outputstyle]
-certified gammastar = 1.000100   feas=1   slack=3.87e-05
+estimated gammastar = 1.000100   feas=1   slack=3.87e-05
 gate.ok=1 (pass)
   (1) min eig W  = 4.8554   cond(W) = 835.2
   (3) closed-loop spectral abscissa = -10.9409
-  (4) achieved gain = 1.000062  (<= certified 1.000100)
+  (4) achieved gain = 1.000062  (<= trial 1.000100)
 gain K = [-796.51 -9.9409]
 eig(Acl) = [-5.4705-27.723i;-5.4705+27.723i]
 open-loop L2 gain    = 1.565858
 independent re-check = 1.000062
 \end{lstlisting}
 
-Interpretation of the run: the synthesizer certifies \code{gamma* = 1.000100}, down from the
-open-loop gain of 1.565858, so feedback improves the attenuation.
-The gate then confirms the certificate is real: (1) \code{W} is comfortably positive
-definite (smallest eigenvalue 4.86, condition number 835), (3) the closed loop
-is deeply stable (spectral abscissa -10.94), and (4) the achieved gain
-recomputed by the exact backend is 1.000062, no worse than the certified level.
-Reconstructing \code{K = Y W\^{}\{-1\}} and closing the loop independently gives a stable
-\code{Acl} (a well-damped complex pair), and re-analyzing it from scratch reproduces
-1.000062: the certified number and the true achieved number agree. Note the
-large gain magnitude (about \code{-800} on the first state); pushing \code{gamma} to the
-plant's floor demands high feedback authority, a real trade-off the certified
-number does not hide.
+The open-loop gain is 1.565858. The routine accepts 1.000100 and the
+independent closed-loop calculation gives 1.000062. The smallest
+eigenvalue of the inverse storage matrix is approximately 4.86 and
+its condition number is approximately 835. The spectral abscissa of
+the second-moment dynamics is approximately $-10.94$. The first
+component of the gain is approximately $-797$. The small difference
+between the achieved gain and the feedthrough norm of one therefore
+comes with a large feedback gain.
 
 \hypertarget{mvst_dof_sos-dynamic-output-feedback}{%
 \section{\texorpdfstring{\code{mvst\_dof\_sos}: dynamic output feedback}{mvst\_dof\_sos: dynamic output feedback}}\label{mvst_dof_sos-dynamic-output-feedback}}
@@ -4305,7 +4478,7 @@ Function & Summary \\
 \code{mvst\_igre\_periodic\_sd} & Periodic sampled-data control with a state reset. \\
 \code{mvst\_oc\_sos} & Optimal control by storage inequalities. \\
 \code{mvst\_oc\_sos\_modes} & Mode-dependent storage inequalities for optimal control. \\
-\code{mvst\_oc\_dwell} & Causal minimum / range dwell-time optimal control of a single-cone linear impulsive system (Chapter "Linear Cost", Section sec:OC:dwell): the timer-dependent forward-Riccati / jump-GRE programs Theorem th:OC:MDT (minimum dwell-time) and Theorem th:OC:RDT (range dwell-time), with the average-cost bounds th:IMP:AC:dwell:MDT / th:IMP:AC:dwell:RDT as a secondary mode. \\
+\code{mvst\_oc\_dwell} & Causal control and numerical cost bounds for minimum and range dwell-time. The range test checks the relaxed jump inequality on a grid. Average costs use the limiting jump rate. \\
 \code{mvst\_odecap} & Terminal ODE event: stop when the state norm reaches CAP. \\
 \bottomrule
 \end{longtable}
@@ -4335,17 +4508,17 @@ Function & Summary \\
 Function & Summary \\
 \midrule
 \endhead
-\code{mvst\_l2gain} & Class-dispatched L2-gain (thin router over the exact backends). \\
+\code{mvst\_l2gain} & L2-gain estimate with the method selected by system class. \\
 \code{mvst\_l2gain\_ct} & Continuous-time L2-gain (H-infinity norm) by bisection. \\
 \code{mvst\_l2gain\_ct\_mjls} & Finite-horizon estimate of the coupled mean-square gain. \\
 \code{mvst\_l2gain\_dt} & Discrete-time L2-gain (H-infinity norm) by exact bisection. \\
 \code{mvst\_l2gain\_dt\_mjls} & Coupled mean-square l2-gain of a discrete-time MJLS. \\
 \code{mvst\_l2gain\_ct\_dwell} & Dwell-time-certified L2-gain bound, switched system. \\
 \code{mvst\_l2gain\_ct\_poisson} & Finite-horizon gain estimate with Poisson jumps. \\
-\code{mvst\_l2gain\_sd\_hybrid} & Exact hybrid L2-gain, flow disturbance / sampled output. \\
+\code{mvst\_l2gain\_sd\_hybrid} & Hybrid L2-gain estimate for a sampled output. \\
 \code{mvst\_diss\_sos} & SOS dissipativity test for impulsive systems. \\
 \code{mvst\_diss\_sos\_modes} & Mode-dependent SOS dissipativity test. \\
-\code{mvst\_diss\_sos\_selftest} & Validation of MVST\_DISS\_SOS against exact ground truth. \\
+\code{mvst\_diss\_sos\_selftest} & Gain comparisons and passivity tests for MVST\_DISS\_SOS. \\
 \code{mvst\_diss\_dwell\_cert} & MDT dissipativity certificate for a switched system. \\
 \code{mvst\_diss\_pT\_ct} & Finite-horizon storage matrix versus horizon length. \\
 \code{mvst\_passivity\_ct} & Passivity test of a square LTI system by a frequency sweep. \\
@@ -4368,7 +4541,7 @@ Function & Summary \\
 \code{mvst\_game\_mixed} & Infinite-horizon mixed H2/H-infinity design as a two-player nonzero-sum Nash game (Chapter "Game", prop:game:mixed:verify, eq:game:mixed:GRE). \\
 \code{mvst\_game\_nash} & Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system (Chapter "Game", prop:game:nash:verify, eq:game:nash:GRE). \\
 \code{mvst\_game\_sd\_held} & Periodic HJI-GRE of the held-input sampled-data game. \\
-\code{mvst\_game\_gamma\_sd\_held} & Critical level of the held-input sampled-data game. \\
+\code{mvst\_game\_gamma\_sd\_held} & Estimate the stabilizing level of the held-input game. \\
 \code{mvst\_game\_sos} & SOS conditions for state-feedback zero-sum games. \\
 \code{mvst\_game\_sos\_selftest} & Validation of MVST\_GAME\_SOS against exact ground truth. \\
 \bottomrule

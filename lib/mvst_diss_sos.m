@@ -11,7 +11,7 @@ function res = mvst_diss_sos(sys, supply, dwell, mode, opts)
 %  th:diss:MDT:LMI, th:diss:RDT:LMI) as a matrix sum-of-squares program in the
 %  timer with SOSTOOLS + SeDuMi.
 %
-%  The certificate P is n x n and sign-free (no congruence, no Schur
+%  The certificate P is n x n and nonpositive (no congruence, no Schur
 %  complement): the dissipation operators enter P linearly, and the
 %  disturbance/output blocks are carried EXPLICITLY as the (n+m) augmented
 %  matrix inequality, so the state-multiplicative second-moment terms
@@ -29,11 +29,17 @@ function res = mvst_diss_sos(sys, supply, dwell, mode, opts)
 %  reduction of Remark rem:diss:br:cases; the storage matrix S = -P >= 0 makes
 %  it the negated bounded-real inequality of that remark.
 %
-%  SYS fields (any omitted field defaults to "none"):
+%  SYS describes one mode. Use a structure with A0, an MVST_MODE, or
+%  MVST_SYSTEM with one mode. Disturbance, output, noise and reset data
+%  may be supplied on the mode or the system. Nonempty duplicates must
+%  agree. For several modes use MVST_DISS_SOS_MODES.
+%
+%  SYS fields:
 %    .A0   n x n         flow drift
 %    .Ac   n x n x q     flow state-multiplicative (Brownian) channels C_l
 %    .Dwc  n x m x q     flow disturbance-multiplicative channels D_{w,l}
-%                        (paired with .Ac; default 0: load the pivot Theta_S)
+%                        Channel l pairs with Ac(:,:,l). Missing trailing
+%                        channels in either array are zero.
 %    .Bw   n x m         flow disturbance input
 %    .C    p x n         flow performance output
 %    .Dw   p x m         flow output feedthrough
@@ -87,7 +93,10 @@ function res = mvst_diss_sos(sys, supply, dwell, mode, opts)
 %        'gamma' (bisection on gamma for the L2-gain supply).
 %
 %  RES: .feas, .slack, .gamma, .Pfun (@(tau)->P), .Sfun (@(tau)-> S = -P),
-%       .info.
+%       .info. The slack is the solver estimate. Feasibility also requires
+%       checking the returned storage and the strict inequalities. For
+%       timer polynomials the numerical check uses Bernstein coefficients
+%       and subdivision. Failure to verify a candidate is inconclusive.
 %
 %  OPTS (struct or MVST.OPTIONS, optional): .solver selects the SDP backend
 %  ('sedumi' (default) | 'sdpt3' | 'mosek' | 'nosdp'), normalized by MVST_OPTS.
@@ -100,13 +109,14 @@ function res = mvst_diss_sos(sys, supply, dwell, mode, opts)
 %                                  mvst_l2gain_ct                      ~1e-2
 %    (2a) passivity of a positive-real system (A=[0 1;-1 -1],Bw=[0;1],
 %         C=[1 0],Dw=.5)          FEASIBLE
-%    (2b) non-passive system (Dw=0, C=[0 1])   INFEASIBLE
+%    (2b) passive, no positive common slack (Dw=0, C=[0 1])  feas=false
+%    (2c) nonpassive (Dw=.5, C=[0 -1])                      feas=false
 %    (3)  periodic sampled-output gain, A=[0 1;-1 -1],Bw=[0;1],C=[1 0],Tbar=.3
 %                                  mvst_l2gain_sd_hybrid               ~3e-2
 %         (the SOS value is the converged infinite-horizon periodic gain; the
 %          reference undercounts at a finite horizon: Nper=60 gives 2.053,
 %          Nper=200 gives 2.102, SOS gives 2.108.)
-%    (4)  Poisson mean-square gain (ex_diss_poisson data)
+%    (4)  Poisson mean-square gain without a reset disturbance
 %                                  mvst_l2gain_ct_poisson              ~3e-2
 
 if nargin == 1 && ischar(sys) && strcmp(sys,'selftest')
@@ -116,20 +126,15 @@ if nargin < 4 || isempty(mode); mode = 'feas'; end
 if nargin < 5; opts = struct(); end
 oo = mvst_opts(opts); solver = oo;   % normalized options travel to the solve
 
-% SYS may be a THIN mode/system struct (MVST_MODE / MVST_SYSTEM): if it lacks
-% the .A0 field it is routed through MVST_TORICH to the rich naming.  (A thin
-% mode carries no disturbance/output data, so the supply blocks default to
-% zero unless .Bw/.C/.Dw were attached to the struct before the call.)
-if ~isfield(sys,'A0'); sys = mvst_torich(sys); end
+sys = single_mode(sys);
 n = size(sys.A0,1);
-m = infer_m(sys, n);
-sys = fill_defaults(sys, n, m);
+[sys,m] = fill_defaults(sys,n);
 
 switch mode
     case 'gamma'
         res = bisect_gamma(sys, supply, dwell, n, m, solver);
     case 'feas'
-        res = solve_once(sys, supply, dwell, n, m, supplygamma(supply), true, solver);
+        res = solve_once(sys, supply, dwell, n, m, supplygamma(supply), solver);
     otherwise
         error('mvst:diss_sos:mode','unknown mode "%s"', mode);
 end
@@ -137,48 +142,42 @@ end
 
 % =========================================================================
 function res = bisect_gamma(sys, supply, dwell, n, m, solver)
-%BISECT_GAMMA  Smallest gamma for which the L2-gain DLMIs are SOS-feasible.
+%BISECT_GAMMA  Bisect on levels with a verified numerical storage.
 if ~strcmp(supply.type,'l2gain')
     error('mvst:diss_sos:gammamode','gamma mode requires the l2gain supply.');
 end
 Dw = sys.Dw;
 lo = norm(Dw) + 1e-4;
 hi = max(2*lo, 1);
-Rbest = [];
 grow = 0;
-% Feasibility is decided by slack maximization (robust; the pinf/dinf flags
-% give false positives near the boundary), exactly as in MVST_STAB_SOS.
+% Only a checked storage gives an upper bound for bisection.
 while true
-    r = solve_once(sys, supply, dwell, n, m, hi, true, solver);
+    r = solve_once(sys, supply, dwell, n, m, hi, solver);
     if r.feas; Rbest = r; break; end
     hi = 2*hi; grow = grow + 1;
-    if grow > 30; break; end
+    if grow > 30
+        error('mvst:diss_sos:noBound','No gain upper bound passed the storage checks.');
+    end
 end
 for it = 1:24
     mid = 0.5*(lo + hi);
-    r = solve_once(sys, supply, dwell, n, m, mid, true, solver);
+    r = solve_once(sys, supply, dwell, n, m, mid, solver);
     if r.feas; hi = mid; Rbest = r; else; lo = mid; end
 end
 res = Rbest;
-if isempty(res)
-    res = solve_once(sys, supply, dwell, n, m, hi, false, solver);
-end
-res.gamma = hi;
 end
 
 % =========================================================================
-function res = solve_once(sys, supply, dwell, n, m, gam, useSlackObj, solver)
+function res = solve_once(sys, supply, dwell, n, m, gam, solver)
 %SOLVE_ONCE  Build and solve the dual DLMI program at a fixed supply level.
-%   useSlackObj = true  : maximize a common slack (feasibility margin / 'feas')
-%   useSlackObj = false : fixed small margin, read solver feasibility ('gamma')
 tol   = 1e-7;
 Rcap  = 1e4;                                        % storage-magnitude cap
-margin = 1e-7;                                       % strict-feasibility margin
 alpha = getf(dwell,'alpha',0);
 [M, Mk] = supply_blocks(supply, sys, gam, m);        % (M11,M12,M22),(jump)
 
 isTimer = any(strcmp(dwell.type,{'periodic','minimum','range'}));
-deg = getf(dwell,'deg', 2*isTimer);
+deg = 0;
+if isTimer; deg = getf(dwell,'deg',2); end
 switch dwell.type
     case {'periodic','minimum'}; T = dwell.Tbar;
     case 'range';                T = dwell.Tmax;
@@ -191,26 +190,24 @@ mons = monomials(th, 0:deg);
 [prog, P] = sospolymatrixvar(prog, mons, [n n], 'symmetric');
 gt = th*(1-th);
 
-if useSlackObj; slk = sl; else; slk = margin; end
-
 % -------------------------------------------------------------- flow C_M >= 0
 if strcmp(dwell.type,'discrete')
     Ld = discrete_cM(sys, P, M);
-    prog = matge(prog, Ld, slk);
+    prog = matge(prog, Ld, sl);
 else
     Pdot = diff(P, th)/T;
     Cf = flow_cM(sys, P, Pdot, alpha, M, m);
     switch dwell.type
         case 'arbitrary'
-            prog = matge(prog, Cf, slk);
+            prog = matge(prog, Cf, sl);
         case {'periodic','minimum','range'}
             [prog, S1] = sospolymatrixvar(prog, monomials(th,0:2*deg), [n+m n+m], 'symmetric');
-            prog = matsos(prog, Cf - slk*eye(n+m) - gt*S1);
+            prog = matsos(prog, Cf - sl*eye(n+m) - gt*S1);
             prog = matsos(prog, S1);
     end
     if strcmp(dwell.type,'minimum')                  % frozen tail C_M^0(Tbar)>=0
         Cf0 = flow_cM(sys, subs(P,th,1), zeros(n), alpha, M, m);
-        prog = matge(prog, Cf0, slk);
+        prog = matge(prog, Cf0, sl);
     end
 end
 
@@ -220,16 +217,16 @@ if needJump
     switch dwell.type
         case 'arbitrary'
             Dj = jump_dM(sys, P, P, Mk);
-            prog = matge(prog, Dj, slk);
+            prog = matge(prog, Dj, sl);
         case {'periodic','minimum'}
             Dj = jump_dM(sys, subs(P,th,0), subs(P,th,1), Mk);
-            prog = matge(prog, Dj, slk);
+            prog = matge(prog, Dj, sl);
         case 'range'
             Dj = jump_dM(sys, subs(P,th,0), P, Mk);
             gm = (th - dwell.Tmin/T)*(dwell.Tmax/T - th);
             nj = size(Dj,1);
             [prog, Sj] = sospolymatrixvar(prog, monomials(th,0:2*deg), [nj nj], 'symmetric');
-            prog = matsos(prog, Dj - slk*eye(nj) - gm*Sj);
+            prog = matsos(prog, Dj - sl*eye(nj) - gm*Sj);
             prog = matsos(prog, Sj);
     end
 end
@@ -245,17 +242,35 @@ else
     prog = matsos(prog, Rcap*eye(n) + P);
 end
 
-if useSlackObj; prog = sossetobj(prog, -sl); end
+prog = sossetobj(prog, -sl);
 o = mvst_sosopts(solver);
 [prog, info] = mvst_sossolve(prog, o);
 
 Pv = sosgetsol(prog, P);
-if useSlackObj
-    sval = double(sosgetsol(prog, sl));
-    feas = sval > tol;
-else
-    sval = margin;
-    feas = (info.pinf == 0 && info.dinf == 0 && info.numerr < 2);
+sval = double(sosgetsol(prog,sl));
+% An accurate objective alone does not ensure the matrix inequalities.
+% Check the original expressions, without the SOS multipliers or slack.
+feas = isfinite(sval) && sval > tol && info.pinf == 0 && info.dinf == 0 && info.numerr < 2;
+if feas
+    coeff = mvst_stabz_coefficients(Pv,deg);
+    cap = coeff;
+    cap(:,:,1) = cap(:,:,1) + Rcap*eye(n);
+    feas = mvst_stabz_positive(-coeff,0,0) && mvst_stabz_positive(cap,0,0);
+    if strcmp(dwell.type,'discrete')
+        feas = feas && checked(prog,tol,Ld,0,0);
+    else
+        feas = feas && checked(prog,tol,Cf,deg,0);
+        if strcmp(dwell.type,'minimum')
+            feas = feas && checked(prog,tol,Cf0,0,0);
+        end
+        if needJump
+            if strcmp(dwell.type,'range')
+                feas = feas && checked(prog,tol,Dj,deg,dwell.Tmin/T);
+            else
+                feas = feas && checked(prog,tol,Dj,0,0);
+            end
+        end
+    end
 end
 
 res.type  = dwell.type;
@@ -265,6 +280,12 @@ res.gamma = gam;
 res.Pfun  = @(tau) evalmat(Pv, th, tau/T, n);
 res.Sfun  = @(tau) -evalmat(Pv, th, tau/T, n);
 res.info  = struct('P',Pv,'T',T,'deg',deg,'alpha',alpha,'solverinfo',info);
+
+end
+
+function ok = checked(prog,tol,expr,degree,start)
+values = sosgetsol(prog,expr);
+ok = mvst_stabz_positive(mvst_stabz_coefficients(values,degree),start,tol);
 end
 
 % =========================================================================
@@ -332,8 +353,6 @@ function [M, Mk] = supply_blocks(supply, sys, gam, m)
 %SUPPLY_BLOCKS  Flow (M11,M12,M22) and jump (M11k,M12k,M22k) supply blocks.
 n = size(sys.A0,1);
 C = sys.C; Dw = sys.Dw; p = size(C,1);
-if isempty(C);  C  = zeros(0,n); end
-if isempty(Dw); Dw = zeros(p,m); end
 nu  = getf(supply,'nu',0);  rho = getf(supply,'rho',0);
 switch supply.type
     case 'l2gain'
@@ -360,8 +379,6 @@ if isempty(CJ) && md == 0
     return;
 end
 pj = size(CJ,1);
-if isempty(CJ); CJ = zeros(0,n); pj = 0; end
-if isempty(DJ) || size(DJ,1) ~= pj || size(DJ,2) ~= md; DJ = zeros(pj,md); end
 switch supply.type
     case 'l2gain'
         Mk.M11 = -(CJ'*CJ);
@@ -395,18 +412,11 @@ function g = supplygamma(supply)
 g = getf(supply,'gamma',1);
 end
 
-function m = infer_m(sys, n)
-if isfield(sys,'Bw') && ~isempty(sys.Bw); m = size(sys.Bw,2);
-elseif isfield(sys,'Dw') && ~isempty(sys.Dw); m = size(sys.Dw,2);
-elseif isfield(sys,'C')  && ~isempty(sys.C);  m = 0;
-else; m = 1; end
-end
-
 % =========================================================================
-function prog = matge(prog, EXPR, slk)
-% EXPR >= slk*I  as a matrix SOS (constant multiplier: plain LMI).
+function prog = matge(prog, EXPR, sl)
+% EXPR >= sl*I  as a matrix SOS (constant multiplier: plain LMI).
 nn = size(EXPR,1);
-prog = sosmatrixineq(prog, EXPR - slk*eye(nn));
+prog = sosmatrixineq(prog, EXPR - sl*eye(nn));
 end
 function prog = matsos(prog, EXPR); prog = sosmatrixineq(prog, EXPR); end
 
@@ -415,22 +425,91 @@ if isnumeric(P); Mout = P; else; Mout = double(subs(P, th, theta)); end
 Mout = reshape(Mout, n, n);
 end
 
-function sys = fill_defaults(sys, n, m)
-z = @(a,b,c) zeros(a,b,c);
-if ~isfield(sys,'Ac') ||isempty(sys.Ac);  sys.Ac  = z(n,n,0); end
-q = size(sys.Ac,3);
-if ~isfield(sys,'Dwc')||isempty(sys.Dwc)||size(sys.Dwc,3)~=q; sys.Dwc = z(n,m,q); end
-if ~isfield(sys,'Bw') ||isempty(sys.Bw);  sys.Bw  = zeros(n,m); end
-if ~isfield(sys,'C')  ;                   sys.C   = zeros(0,n); end
-if ~isfield(sys,'Dw') ||isempty(sys.Dw);  sys.Dw  = zeros(size(sys.C,1),m); end
-if ~isfield(sys,'Jf') ||isempty(sys.Jf);  sys.Jf  = z(n,n,0); end
-if ~isfield(sys,'lamf')||isempty(sys.lamf);sys.lamf= ones(1,size(sys.Jf,3)); end
-if ~isfield(sys,'Bdf')||isempty(sys.Bdf)||size(sys.Bdf,3)~=size(sys.Jf,3)
-    sys.Bdf = z(n,m,size(sys.Jf,3)); end
-if ~isfield(sys,'J')  ||isempty(sys.J);   sys.J   = eye(n); end
-if ~isfield(sys,'Bd') ||isempty(sys.Bd);  sys.Bd  = zeros(n,0); end
-if ~isfield(sys,'CJ') ;                   sys.CJ  = []; end
-if ~isfield(sys,'DJ') ;                   sys.DJ  = []; end
+function sys = single_mode(sys)
+% Convert the mode itself so the disturbance and output data are retained.
+if ~isstruct(sys) || ~isscalar(sys)
+    error('mvst:diss_sos:modeCount','Supply a structure describing one mode.');
+end
+if isfield(sys,'modes')
+    if ~iscell(sys.modes) || numel(sys.modes) ~= 1 || ...
+            ~isstruct(sys.modes{1}) || ~isscalar(sys.modes{1}) || isfield(sys.modes{1},'modes')
+        error('mvst:diss_sos:modeCount','Use mvst_diss_sos_modes for several modes.');
+    end
+    md = mvst_torich(sys.modes{1});
+    for field = {'A0','Ac','Bw','Dwc','C','Dw','Jf','lamf','Bdf','J','Bd','CJ','DJ'}
+        key = field{1};
+        value = getf(sys,key,[]);
+        if isempty(value); continue; end
+        local = getf(md,key,[]);
+        if ~isempty(local) && ~isequal(local,value)
+            error('mvst:diss_sos:conflict','The mode and system specify different values for %s.',key);
+        end
+        md.(key) = value;
+    end
+    sys = md;
+elseif ~isfield(sys,'A0')
+    sys = mvst_torich(sys);
+end
+if ~ismatrix(sys.A0)
+    error('mvst:diss_sos:modeCount','Use mvst_diss_sos_modes for several modes.');
+end
+end
+
+function [sys,m] = fill_defaults(sys,n)
+% A disturbance need not enter the drift. Infer the width from any
+% specified column block, then check every block against that width.
+m = double(isempty(getf(sys,'C',[])));
+for field = {'Bw','Dw','Dwc','Bdf'}
+    X = getf(sys,field{1},[]);
+    if ~isempty(X); m = size(X,2); break; end
+end
+sys.Bw = getf(sys,'Bw',zeros(n,m));
+sys.C = getf(sys,'C',zeros(size(getf(sys,'Dw',[]),1),n));
+sys.Dw = getf(sys,'Dw',zeros(size(sys.C,1),m));
+check_size(sys.Bw,'Bw',n,m,1);
+check_size(sys.C,'C',size(sys.C,1),n,1);
+check_size(sys.Dw,'Dw',size(sys.C,1),m,1);
+
+sys.Ac = getf(sys,'Ac',zeros(n,n,0));
+sys.Dwc = getf(sys,'Dwc',zeros(n,m,0));
+qa = size(sys.Ac,3); qd = size(sys.Dwc,3);
+check_size(sys.Ac,'Ac',n,n,qa);
+check_size(sys.Dwc,'Dwc',n,m,qd);
+if qa < qd
+    sys.Ac = cat(3,sys.Ac,zeros(n,n,qd-qa));
+elseif qd < qa
+    sys.Dwc = cat(3,sys.Dwc,zeros(n,m,qa-qd));
+end
+
+% Each spontaneous reset has one rate and one disturbance block.
+sys.Jf = getf(sys,'Jf',zeros(n,n,0));
+pf = size(sys.Jf,3);
+sys.lamf = getf(sys,'lamf',ones(1,pf));
+sys.Bdf = getf(sys,'Bdf',zeros(n,m,pf));
+check_size(sys.Jf,'Jf',n,n,pf);
+check_size(sys.Bdf,'Bdf',n,m,pf);
+if ~isnumeric(sys.lamf) || ~isreal(sys.lamf) || ~isvector(sys.lamf) || ...
+        numel(sys.lamf) ~= pf || any(~isfinite(sys.lamf) | sys.lamf < 0)
+    error('mvst:diss_sos:rates','Supply one finite nonnegative rate per Poisson reset.');
+end
+
+% The jump disturbance can have a different dimension from the flow input.
+sys.J = getf(sys,'J',eye(n));
+DJ = getf(sys,'DJ',[]);
+sys.Bd = getf(sys,'Bd',zeros(n,size(DJ,2)));
+sys.CJ = getf(sys,'CJ',zeros(size(DJ,1),n));
+sys.DJ = getf(sys,'DJ',zeros(size(sys.CJ,1),size(sys.Bd,2)));
+check_size(sys.J,'J',n,n,1);
+check_size(sys.Bd,'Bd',n,size(sys.Bd,2),1);
+check_size(sys.CJ,'CJ',size(sys.CJ,1),n,1);
+check_size(sys.DJ,'DJ',size(sys.CJ,1),size(sys.Bd,2),1);
+end
+
+function check_size(X,name,n,m,q)
+if ~isnumeric(X) || ndims(X)>3 || size(X,1)~=n || size(X,2)~=m || ...
+        size(X,3)~=q || ~all(isfinite(X(:)))
+    error('mvst:diss_sos:data','Check the dimensions and finite entries of %s.',name);
+end
 end
 
 function v = getf(s, f, d); if isfield(s,f)&&~isempty(s.(f)); v=s.(f); else; v=d; end; end

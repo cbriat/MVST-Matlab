@@ -1,11 +1,8 @@
-%% EX03_SWITCHED  Optimal control of a switched system (dwell-time).
-%  Designs mode-dependent gains (per-mode infinite-horizon I-GRE) and shows
-%  the (deterministic) state-covariance trace, a state sample path, and the
-%  continuous control input under a dwell-time switching law.  The state is
-%  continuous at switches (identity jump); only the active flow changes.
-%  (The exact minimum/range dwell-time co-design uses the timer-dependent
-%  I-GRE; here each mode uses its own stabilizing gain, valid for a
-%  sufficiently large dwell-time.)
+%% EX03_SWITCHED  Simulation using the gains of the individual modes.
+%  Each gain solves the infinite-horizon problem for its mode held fixed.
+%  We plot the covariance trace, a state sample path and the control for
+%  a prescribed switching signal. The physical state is continuous at
+%  switches. The change of gain can cause the control to jump.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults();

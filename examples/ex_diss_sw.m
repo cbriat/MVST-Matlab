@@ -1,27 +1,15 @@
 %% EX_DISS_SW  Dissipativity of a switched two-mode system (dwell-time).
-%  Two Hurwitz modes sharing the disturbance/output channels, with a minimum
-%  dwell-time Td.  Computes the worst-mode L2-gain (a LOWER bound for the
-%  switched gain: staying in one mode is dwell-time admissible, and
-%  switching generally raises the gain; the dwell-time storage conditions
-%  certify upper bounds) and the mode-1 passivity margin, and illustrates the
-%  convergence of the finite-horizon available-storage matrix.  Two
-%  single-panel figures are produced: the storage-matrix convergence and a
-%  sample-path/mean-square plot of the disturbance-driven trajectory under
-%  the alternating dwell-time schedule (replacing the former Bode certificate).
-%  METHOD.  The per-mode gains flow through the generic SOSTOOLS routine
-%  MVST_DISS_SOS (dwell type 'arbitrary'), and the minimum-dwell-time certified
-%  UPPER bound flows through the product-cone routine MVST_DISS_SOS_MODES
-%  (dwell type 'switched'): mode-indexed timer storages P_i(theta) with per-mode
-%  flow C_M >= 0 on [0,Td], the frozen-tail flow C_M^0 >= 0, and the all-pairs
-%  switch conditions J^*P_j(0)J - P_i(Td) >= 0 (Theorem th:diss:MDT).  The
-%  previous exact/reference values are printed as cross-checks.
+%  The largest of the two individual gains is a lower bound on the
+%  switched gain since the system may remain in either mode.
+%  Estimate each gain by Riccati integration and compare it with the
+%  corresponding SOS result. The switched system requires a separate
+%  calculation with both modes and the minimum dwell-time Td.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
 
 % ----- two-mode SISO instance (scalar disturbance w, scalar output z) -----
-% A positive feedthrough Dw makes the system input-strictly passive
-% (nu = Dw + min_w Re G(jw) > 0) while keeping the L2-gain finite.
+% The passivity calculation for mode 1 includes the diffusion channel Dwc.
 A1 = [0 1;-2 -1];   A2 = [0 1;-1 -2];
 Bw = [1;0];         C = [1 0];   Dw = 0.5;   Td = 0.5;
 % canonical performance triple with the disturbance-actuated diffusion channel
@@ -29,47 +17,38 @@ Bw = [1;0];         C = [1 0];   Dw = 0.5;   Td = 0.5;
 Dwcm = 0.1*[1;0];  Dwc = {Dwcm};
 aOU  = 5;          % rate of the Ornstein-Uhlenbeck disturbance of the trajectory figure
 
-% ----- worst-mode L2-gain (lower bound for the switched gain) -----
-%  Exact per-mode mean-square gains (with Dwc) are authoritative; SOS per mode
-%  (which folds Dwc into its flow block) is the cross-check.
+% Estimate the gains of the individual modes.
 sup = struct('type','l2gain'); dwa = struct('type','arbitrary');
-%  Long-horizon (1000), tight-tolerance (1e-6) shooting, with the diffusion column DWC.
-g1  = mvst_l2gain_ct_poisson(A1,Bw,C,Dw,{zeros(2)},Dwc,{},[],{},1000,1e-6);   % exact
-g2  = mvst_l2gain_ct_poisson(A2,Bw,C,Dw,{zeros(2)},Dwc,{},[],{},1000,1e-6);   % exact
+% Use a horizon of 1000 and a relative bisection tolerance of 1e-6.
+g1  = mvst_l2gain_ct_poisson(A1,Bw,C,Dw,{zeros(2)},Dwc,{},[],{},1000,1e-6);
+g2  = mvst_l2gain_ct_poisson(A2,Bw,C,Dw,{zeros(2)},Dwc,{},[],{},1000,1e-6);
 gam = max(g1,g2);
 g1SOS = mvst_diss_sos(struct('A0',A1,'Bw',Bw,'C',C,'Dw',Dw,'Ac',zeros(2,2,1),'Dwc',Dwcm), sup, dwa, 'gamma').gamma;
 g2SOS = mvst_diss_sos(struct('A0',A2,'Bw',Bw,'C',C,'Dw',Dw,'Ac',zeros(2,2,1),'Dwc',Dwcm), sup, dwa, 'gamma').gamma;
 
-% ----- dwell-time (MDT) certified UPPER bound on the switched gain -----
-%  Exact MDT Riccati-shooting bound (with Dwc) is authoritative; the product-
-%  cone SOS routine MVST_DISS_SOS_MODES now folds the shared .Dwc channel into
-%  its timer flow block, so it is a full cross-check (residual = MDT/SOS
-%  timer-degree conservatism).  The true switched gain lies in [gam, gamDT].
-%  MVST_L2GAIN_CT_DWELL is NOT exact: it searches the
-%  terminal storages of the MDT certificate by multi-start Nelder-Mead, so it
-%  returns the smallest level at which its SEARCH found a certificate (an upper
-%  bound); the SOS program solves the same MDT conditions (polynomial timer
-%  storages of degree 4) as an SDP and returns a smaller certified bound.
-%  Both are upper bounds; the SOS one is reported.
+% Numerical upper bounds for the switched system
+% The Riccati calculation searches over terminal storage matrices.
+% The SOS program uses polynomial matrices of degree four. Both tests
+% include the disturbance diffusion and impose the switching conditions.
+% The difference between the estimates does not measure the error of either test.
 gamDTRic = mvst_l2gain_ct_dwell({A1,A2}, Bw, {C,C}, Dw, Td, {{},{}}, Dwc);  % Riccati-search bound
 sysm  = struct('A0',cat(3,A1,A2),'Bw',Bw,'C',cat(3,C,C),'Dw',Dw,'Dwc',Dwcm);
 gamDTSOS = mvst_diss_sos_modes(sysm, sup, ...
                             struct('type','switched','Tbar',Td,'deg',4), 'gamma').gamma;
-gamDT = gamDTSOS;                                % reported certified upper bound
+gamDT = gamDTSOS;                                % numerical SOS bound
 
-% ----- mode-1 passivity margin (drift) -----
-% ISP index in the chapter convention, with the diffusion column
+% Estimate the input strict passivity index of mode 1.
 nu = mvst_isp_margin_ct(A1, Bw, C, Dw, {}, Dwc);  isp = nu > 0;
 
 % ----- convergence of the finite-horizon storage matrix (mode 1) -----
 [Tg,S0] = diss_pT_dwc(A1,Bw,C,Dw,Dwcm, gam*1.05, 6, 40);   % with Dwc; S = -P_T(0)
 
-fprintf('Switched dissipativity: mode-1 gain %.4f, mode-2 gain %.4f, worst %.4f\n', g1, g2, gam);
-fprintf('Switched dissipativity: dwell-time certified upper bound (SOS) %.4f, Riccati-search bound %.4f (interval [%.4f, %.4f])\n', gamDT, gamDTRic, gam, gamDT);
-fprintf('Switched passivity (mode 1): isp=%d, nu=%.4f, dwell Td=%.2f\n', isp, nu, Td);
-fprintf(['  [cross-check] modes: exact g1=%.4f (SOS %.4f), g2=%.4f (SOS %.4f); ', ...
-         'MDT bound: exact=%.4f, SOS(full channels)=%.4f, |d|=%.2e\n'], ...
-        g1, g1SOS, g2, g2SOS, gamDTRic, gamDTSOS, abs(gamDTRic-gamDTSOS));
+fprintf('Estimated individual gains %.6f and %.6f, maximum %.6f\n', g1, g2, gam);
+fprintf('Switched system, minimum dwell-time %.2f\n', Td);
+fprintf('Estimated input strict passivity index of mode 1 %.4f, isp=%d\n', nu, isp);
+fprintf(['  Individual SOS estimates %.6f and %.6f, Riccati estimates %.6f and %.6f\n' ...
+         '  Numerical upper bounds from the Riccati search %.6f and SOS %.6f, difference %.2e\n'], ...
+        g1SOS, g2SOS, g1, g2, gamDTRic, gamDTSOS, abs(gamDTRic-gamDTSOS));
 
 % ----- export data macros to LaTeX -----
 w = mvst_texdata(fullfile(mvst_figdir(),'data','diss_sw.tex'));
@@ -94,7 +73,7 @@ sched = @(t) 1 + mod(floor(t/Td), 2);
 diss_traj_fig({A1,A2}, sched, Bw, Dwcm, aOU, 12, ...
     fullfile(mvst_figdir(),'diss_sw_traj.pdf'), gc);
 
-% ----- combined 2-up: storage convergence (left) + trajectory (right) -----
+% ----- combined 2-up: storage convergence (top) + trajectory (bottom) -----
 figc = figure('Color','w','Units','centimeters','Position',[2 2 14 15]);
 tlc = tiledlayout(figc,2,1,'TileSpacing','compact','Padding','compact');
 diss_conv_ax(nexttile(tlc), Tg, S0, '(a) available-storage convergence', gc);
@@ -174,7 +153,7 @@ function diss_traj_ax(ax, Acell, sched, Bw, D1, aOU, Tend, ttl, gc)
 %     dx = (A_sched(t) x + Bw w)dt + D1 w dW,
 %   driven by the Ornstein-Uhlenbeck disturbance dw = -aOU w dt + sqrt(2 aOU) dV
 %   (V independent of W; unit stationary variance), from rest x(0)=0, w(0)=0.
-%   Euler-Maruyama sample paths of |x(t)|^2 (thin), the EXACT mean square from
+%   Euler-Maruyama sample paths of ||x(t)||^2 (thin), the EXACT mean square from
 %   the second moment Sigma of (x,w),
 %     dSigma/dt = Ab Sigma + Sigma Ab' + Cb Sigma Cb' + bb bb',
 %     Ab = [A Bw; 0 -aOU],  Cb = [0 D1; 0 0],  bb = [0; sqrt(2 aOU)]  (thick),
@@ -218,10 +197,11 @@ hp = plot(ax, tg(id), sq(id,1:showp), '-', 'LineWidth',0.6, 'Color',[gc.order(1,
 h2 = plot(ax, tg(id), Ems(id), '-', 'LineWidth',2.2, 'Color',gc.order(2,:));
 h3 = plot(ax, tg(id), Emc(id), ':', 'LineWidth',1.8, 'Color',gc.order(3,:));
 xlabel(ax,'$t$','Interpreter','latex');
-ylabel(ax,'$|x(t)|^2$ and its mean','Interpreter','latex');
+ylabel(ax,'$\|x(t)\|^2$ and its mean','Interpreter','latex');
 lg = legend(ax, [hp(1) h2 h3], ...
-    {'sample paths $|x(t)|^2$','mean square (exact)','Monte-Carlo average'}, ...
+    {'sample paths $\|x(t)\|^2$~~','mean square (exact)~~','Monte-Carlo average'}, ...
     'Interpreter','latex','Orientation','horizontal','Location','southoutside');
+lg.ItemTokenSize = [17 12];
 set(lg,'Box','off');
 set(ax,'FontSize',11); ylim(ax,[0, 1.05*max(Ems)*4]);
 if ~isempty(ttl); title(ax, ttl, 'Interpreter','latex','FontWeight','normal'); end

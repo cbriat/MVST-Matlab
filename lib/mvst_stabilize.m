@@ -1,14 +1,14 @@
 function res = mvst_stabilize(sys, opts)
-%MVST_STABILIZE  Exact state-feedback stabilization for the book's system classes.
-%   RES = MVST_STABILIZE(SYS) designs a mean-square stabilizing state feedback
-%   u = K x for the classes that admit a closed-form / eigen-solver route in the
-%   monograph, routing each class to its book Riccati engine, and then CERTIFIES
-%   the closed loop by an exact call to MVST_STABILITY.  SYS is accepted in the
-%   same forms as MVST_STABILITY (an MVST.SYSTEM object or a thin/rich struct).
+%MVST_STABILIZE  State-feedback stabilization by Riccati equations or LMIs.
+%   SYS may be an MVST.SYSTEM object or a thin or rich struct.
+%   For Riccati designs check RES.check.stable. For LMI designs check
+%   RES.feas before using any gain. Failure of a numerical check does
+%   not establish that the system cannot be stabilized.
 %
 %   Routing (the engine each class uses, mirroring the *_gains example scripts):
 %     'ct'       MVST_CARE_CT            single stochastic algebraic Riccati;
-%     'mjls'     MVST_SOLVE_INFINITE     coupled continuous-time MJLS Riccati;
+%     'mjls'     MVST_SOLVE_INFINITE     coupled continuous-time MJLS Riccati
+%                 with no state reset at a change of mode;
 %     'switched' MVST_CARE_CT per mode   per-mode infinite-horizon gains (valid
 %                                        for a sufficiently large dwell-time);
 %     'sampled'  MVST_IGRE_PERIODIC_SD   periodic sampled-data impulsive I-GRE
@@ -16,15 +16,23 @@ function res = mvst_stabilize(sys, opts)
 %                 Check RES.info.converged and RES.check.stable separately.
 %     'poisson'  MVST_CARE_CT_POISSON    GBM + Poissonian-jump algebraic Riccati.
 %
-%   The DISCRETE-TIME ('dt','dtmjls') and the DWELL-TIME-CONSTRAINED impulsive
+%     'dtmjls'   coupled discrete-time LMIs with transition matrix P.
+%                 Check res.feas. On success res.K{i} uses the current
+%                 mode i and res.P{i} is its Lyapunov matrix. Set the
+%                 second-moment factor with opts.dwell.rho (default 1).
+%
+%   The DISCRETE-TIME ('dt') and the DWELL-TIME-CONSTRAINED impulsive
 %   designs have no closed-form Riccati route in the monograph: their stabilizing
 %   state feedback is the timer-dependent sum-of-squares program of
 %   MVST_STABZ_SOS (timer-dependent gains, minimum / range dwell-time).  This
 %   dispatcher DELEGATES those classes to MVST_STABZ_SOS and flags the result
 %   with RES.method = 'sos' (the closed-form classes leave RES.method unset).
 %   Supply an explicit dwell specification through OPTS.dwell to override the
-%   inferred one ('discrete' for dt/dtmjls, 'minimum' at the system period, or
-%   'arbitrary', for impulsive).
+%   inferred one ('discrete' for dt, 'minimum' at the system period, or
+%   'arbitrary', for impulsive). For a feasible SOS design, use Kfun(tau),
+%   Kffun(tau) and KJfun(tau) for flow, spontaneous and scheduled gains.
+%   See MVST_STABZ_SOS for the admissible times and constant matrices.
+%   On this route K is only the value of the flow gain at zero.
 %
 %   RES = MVST_STABILIZE(SYS,OPTS) accepts:
 %     OPTS.class  force the class (same tags as MVST_STABILITY).
@@ -36,11 +44,13 @@ function res = mvst_stabilize(sys, opts)
 %   RES has fields
 %     .K           the gain(s): an m x n matrix for the single-mode classes, a
 %                  1 x M cell of m x n gains for the multi-mode classes.
-%     .P           the Riccati solution(s) (matrix or 1 x M cell), when available.
+%     .P           Riccati solutions where available, Lyapunov matrices for dtmjls.
 %     .closedloop  the autonomous closed-loop system struct fed to the check
 %                  (drift A already including B*K, channels folded likewise).
-%     .check       the MVST_STABILITY result on .closedloop; .check.stable must
-%                  be true for a successful design.
+%     .check       the MVST_STABILITY result on .closedloop for Riccati and
+%                  coupled dtmjls designs. Empty for the single-mode SOS solver.
+%     .status      for LMIs, 'verified' or the stage where the checks stopped.
+%     .solverInfo  solver diagnostics for the LMI methods.
 %     .class       resolved canonical class tag.
 %     .info        engine diagnostics (residual / iterations) where reported.
 %
@@ -62,6 +72,18 @@ function res = mvst_stabilize(sys, opts)
         opts struct = struct()
     end
 
+    if isstruct(sys) && isfield(sys,'A0') && isfield(sys,'P') && ~isempty(sys.P)
+        % Rich inputs allow a shared array or one slice per source mode.
+        M = size(sys.A0,3);
+        for field = {'A0','B0','Ac','Bc'}
+            key = field{1};
+            k = 3 + ismember(key,{'Ac','Bc'});
+            arr = getf(sys,key,[]);
+            if ~isempty(arr) && (ndims(arr)>k || ~ismember(size(arr,k),[1 M]))
+                error('mvst:stabilize:channels','Check the mode dimension of %s.',key);
+            end
+        end
+    end
     [T, modes] = normalize(sys);
     if isfield(T,'modes') && isscalar(modes) && ~isempty(getf(T,'J',[]))
         modes{1}.J = T.J;
@@ -81,7 +103,9 @@ function res = mvst_stabilize(sys, opts)
             res = sampled_route(res, modes{1}, opts);
         case {'poisson', 'levy'}
             res = poisson_route(res, modes{1}, opts);
-        case {'dt', 'dtmjls', 'impulsive'}
+        case 'dtmjls'
+            res = mvst_stabz_dtmjls(res,T,modes,opts);
+        case {'dt', 'impulsive'}
             res = sos_route(res, T, modes, kind, opts);
         otherwise
             error('mvst:stabilize:class', 'Unknown stabilization class "%s".', kind);
@@ -103,6 +127,15 @@ end
 
 function res = mjls_route(res, T, modes, opts)
 %MJLS_ROUTE  Coupled continuous-time MJLS gains via MVST_SOLVE_INFINITE.
+    % The coupled Riccati equations assume that x is unchanged at a switch.
+    n = size(modes{1}.A,1);
+    for source = [{T},reshape(modes,1,[])]
+        J = getf(source{1},'J',[]);
+        if ~isempty(J) && ~isequal(J,eye(n))
+            error('mvst:stabilize:mjlsReset', ...
+                'Continuous-time Markov jump stabilization requires identity resets.');
+        end
+    end
     sys = rebuild_system(T, modes);
     out = mvst_solve_infinite(sys, opts);
     res.K = out.K; res.P = out.P;
@@ -195,7 +228,7 @@ end
 % ======================================================================== %
 function res = sos_route(res, T, modes, kind, opts)
 %SOS_ROUTE  Delegate to MVST_STABZ_SOS for the classes with no Riccati route.
-%   The discrete-time ('dt','dtmjls') and impulsive (dwell-time-constrained)
+%   The discrete-time ('dt') and impulsive (dwell-time-constrained)
 %   classes are stabilized by the timer-dependent sum-of-squares program of
 %   MVST_STABZ_SOS.  Builds the rich struct and a dwell specification, runs that
 %   engine, and reports RES.method = 'sos' alongside the timer-gain fields.
@@ -207,7 +240,7 @@ function res = sos_route(res, T, modes, kind, opts)
     dwell = getf(opts, 'dwell', []);
     if isempty(dwell)
         switch kind
-            case {'dt', 'dtmjls'}
+            case 'dt'
                 dwell = struct('type', 'discrete');
             otherwise                                   % impulsive
                 Tp = getf(opts, 'T', default_period(modes));
@@ -222,11 +255,17 @@ function res = sos_route(res, T, modes, kind, opts)
     res.method = 'sos';
     res.feas   = out.feas;
     res.Kfun   = out.Kfun;
-    if isfield(out, 'Kf'); res.Kf = out.Kf; end
-    if isfield(out, 'KJ'); res.KJ = out.KJ; end
+    res.Kffun = out.Kffun;
+    res.KJfun = out.KJfun;
+    res.Kf = out.Kf;
+    res.KJ = out.KJ;
     res.sos    = out;
     if isfield(out, 'info'); res.info = out.info; end
-    try; res.K = out.Kfun(0); catch; res.K = []; end   % timer gain at tau = 0
+    res.solverInfo = out.solverInfo;
+    res.verified = out.verified;
+    res.slack = out.slack;
+    res.status = out.status;
+    if out.feas, res.K = out.Kfun(0); end
 end
 
 % ======================================================================== %
@@ -301,6 +340,9 @@ function [T, modes] = normalize(sys)
         error('mvst:stabilize:input', ...
             'SYS must be an mvst.System or a thin/rich struct.');
     end
+    if (isa(sys,'mvst.System') || (isstruct(sys) && isfield(sys,'P'))) && ~isempty(sys.P)
+        T.P = sys.P;
+    end
     if isfield(T, 'modes'); modes = T.modes; else; modes = {T}; end
 end
 
@@ -323,9 +365,10 @@ function kind = resolve_kind(T, modes, opts)
     hasJf   = ~isempty(lamf);
     hasTbar = isfield(m1, 'Tbar') && ~isempty(m1.Tbar);
     hasJ    = isfield(m1, 'J') && ~isempty(m1.J);
-    if M > 1
-        if     hasP;  kind = 'dtmjls';
-        elseif hasPi; kind = 'mjls';
+    if hasP
+        kind = 'dtmjls';
+    elseif M > 1
+        if hasPi; kind = 'mjls';
         else;         kind = 'switched';
         end
     else

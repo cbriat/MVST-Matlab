@@ -1,4 +1,4 @@
-function ex_stabz_sd_sos()
+function sol = ex_stabz_sd_sos(writeFiles)
 %EX_STABZ_SD_SOS  SAMPLED-DATA STABILIZATION: design of the sampled state
 %  feedback gain for a target sampling period, certified by the SOSTOOLS
 %  matrix-SOS sampled-data analysis of ex_stab_sd_sos (Stabilization chapter).
@@ -8,27 +8,16 @@ function ex_stabz_sd_sos()
 %     flow      xidot = Atil xi,  Atil = [A B; 0 0],
 %     sampling  xi+  = Jtil xi,   Jtil = [I 0; K 0].
 %
-%  METHOD (honest).  The gain K enters the sampling map Jtil BILINEARLY with the
-%  certificate, so there is no clean convex SOS synthesis.  We use the
-%  design-by-analysis route: a one-parameter family of stabilizing gains K(omega)
-%  (continuous pole placement at -omega, -2 omega) is swept, and for each the
-%  MAXIMUM stable sampling period is CERTIFIED by the degree-4 SOSTOOLS matrix
-%  sum-of-squares sampled-data analysis in the normalized timer (identical to
-%  ex_stab_sd_sos: flow matrix-SOS on [0,1] via the interval multiplier
-%  theta(1-theta), sampling LMI Jtil' P(0) Jtil - P(1) <= -s I, slack-max,
-%  bisection on the period; NO gridding of the timer).  The trade-off is
-%  monotone: faster feedback (larger omega) tolerates a SMALLER maximum sampling
-%  period, so "maximize the period over K" is unbounded (K -> 0).  We therefore
-%  fix a TARGET sampling period and report the FASTEST gain (largest bandwidth)
-%  whose certified maximum period meets the target.  The chosen closed loop is
-%  shown decaying under sampled feedback.  Solver: SOSTOOLS + SeDuMi.
-
-here = fileparts(mfilename('fullpath'));
-root = fullfile(here,'..');
-% requires mvst_setup (library and solvers on the path)
-gc = mvst_gemcolors(); mvst_latexdefaults();
-figdir = mvst_figdir();
-
+%  Among nine choices of omega, take the largest for which the
+%  degree-four matrix-SOS test succeeds at the target period. For each
+%  gain, bisection also gives a candidate period. Round it down to three
+%  decimals and repeat the test at this period with the printed gain.
+%  Each test concerns one fixed period. No optimality is claimed.
+%  The normalized timer is theta = tau/T, with multiplier theta(1-theta).
+%  The flow and jump inequalities use a common slack. The solvers are
+%  SOSTOOLS and SeDuMi.
+%  sol = ex_stabz_sd_sos(false) returns the design without writing files.
+if nargin == 0, writeFiles = true; end
 % ---------------- system data ----------------
 A = [0 1; 0 0.1];  B = [0;1];
 Ttarget = 0.80;                          % target sampling period (design budget)
@@ -38,20 +27,36 @@ fprintf('\n==== sampled-data STABILIZATION design (SOSTOOLS matrix-SOS certifica
 fprintf('A=[%g %g; %g %g]  B=[%g;%g]  target sampling period = %.2f\n', ...
     A(1,1),A(1,2),A(2,1),A(2,2),B(1),B(2),Ttarget);
 
-% ---------------- sweep bandwidth, certify max sampling period ---------------
-maxT = zeros(size(omegas));  Ks = zeros(numel(omegas),2);
+% ---------------- fixed-period tests for each gain ----------------
+periods = zeros(size(omegas));  Ks = zeros(numel(omegas),2);
+targetSlack = zeros(size(omegas));  periodSlack = zeros(size(omegas));
+Atil = [A B; zeros(1,3)];
 for i = 1:numel(omegas)
-    K = -place(A,B,[-omegas(i) -2*omegas(i)]);  Ks(i,:) = K;
-    maxT(i) = maxperiod_sos(A,B,K,tol);
-    fprintf('  omega=%.2f  K=[%7.3f %7.3f]  certified maxT=%.4f\n', omegas(i), K(1), K(2), maxT(i));
+    K = round(-place(A,B,[-omegas(i) -2*omegas(i)]),3);
+    Ks(i,:) = K;
+    Jtil = [eye(2) [0;0]; K 0];
+    targetSlack(i) = slackval(Atil,Jtil,Ttarget);
+    candidate = findperiod_sos(Atil,Jtil,tol);
+    T = floor(1000*candidate)/1000;
+    periodSlack(i) = slackval(Atil,Jtil,T);
+    assert(isfinite(periodSlack(i)) && periodSlack(i) > tol && radius(Atil,K,T) < 1, ...
+        'Check the sampling period and gain at the reported precision.');
+    periods(i) = T;
+    fprintf('  omega=%.2f  K=[%7.3f %7.3f]  feasible T=%.3f  target slack=%.6g\n', ...
+        omegas(i), K(1), K(2), T, targetSlack(i));
 end
 
-% ---------------- pick the fastest gain meeting the target period ------------
-feas = find(maxT >= Ttarget);
-iDes = feas(end);                        % largest bandwidth with maxT >= target
-Kdes = Ks(iDes,:);  Tdes = maxT(iDes);   omDes = omegas(iDes);
-fprintf('  design: omega=%.2f  K=[%.3f %.3f]  certified maxT=%.4f (>= target %.2f)\n', ...
+iDes = find(isfinite(targetSlack) & targetSlack > tol,1,'last');
+assert(~isempty(iDes),'No tested gain passed the target-period test.');
+Kdes = Ks(iDes,:);  Tdes = periods(iDes);  omDes = omegas(iDes);
+assert(radius(Atil,Kdes,Ttarget) < 1,'Check stability at the target period.');
+fprintf('  design: omega=%.2f  K=[%.3f %.3f]  feasible T=%.3f  target T=%.2f\n', ...
     omDes, Kdes(1), Kdes(2), Tdes, Ttarget);
+sol = struct('K',Kdes,'T',Tdes,'target',Ttarget,'omega',omDes, ...
+    'gains',Ks,'periods',periods,'targetSlack',targetSlack,'periodSlack',periodSlack);
+if ~writeFiles, return; end
+gc = mvst_gemcolors(); mvst_latexdefaults();
+figdir = mvst_figdir();
 
 % ---------------- closed-loop decay under sampled feedback at the target -----
 [tt, trX] = sd_trajectory(A,B,Kdes,Ttarget,6);
@@ -59,14 +64,14 @@ fprintf('  design: omega=%.2f  K=[%.3f %.3f]  certified maxT=%.4f (>= target %.2
 % ---------------- figure ----------------
 fig = figure('Color','w','Units','centimeters','Position',[2 2 11 8]);
 ax1 = axes(fig); hold(ax1,'on'); box(ax1,'on'); grid(ax1,'on');
-plot(ax1, omegas, maxT, '-o','LineWidth',2.0,'Color',gc.order(1,:), ...
+plot(ax1, omegas, periods, '-o','LineWidth',2.0,'Color',gc.order(1,:), ...
      'MarkerFaceColor',gc.order(1,:),'MarkerSize',4);
 yline(ax1, Ttarget, '--','Color',gc.order(2,:),'LineWidth',1.5,'HandleVisibility','off');
 plot(ax1, omDes, Tdes, 'o','MarkerSize',9,'MarkerFaceColor',gc.order(3,:), ...
      'MarkerEdgeColor','k','HandleVisibility','off');
 xlabel(ax1,'feedback bandwidth $\omega$','Interpreter','latex');
-ylabel(ax1,'certified max sampling period','Interpreter','latex');
-title(ax1,'Design trade-off (SOS-certified)','Interpreter','latex','FontWeight','normal');
+ylabel(ax1,'feasible sampling period','Interpreter','latex');
+title(ax1,'Periodic sampled-data feedback','Interpreter','latex','FontWeight','normal');
 mvst_savepdf(fig, fullfile(figdir,'sd_stabz_sos_tradeoff.pdf'));
 fig2 = figure('Color','w','Units','centimeters','Position',[2 2 11 8]);
 ax2 = axes(fig2); hold(ax2,'on'); box(ax2,'on'); grid(ax2,'on');
@@ -86,16 +91,20 @@ w.num('SdStabzOmega', omDes);
 w.num('SdStabzGain', Kdes(1));
 w.num('SdStabzGainTwo', Kdes(2));
 w.close();
-fprintf('  wrote sd_stabz_sos.pdf and data/sd_stabz_sos.tex\n');
+fprintf('  wrote sd_stabz_sos_tradeoff.pdf, sd_stabz_sos_decay.pdf and data/sd_stabz_sos.tex\n');
 end
 
 % =========================================================================
-function T = maxperiod_sos(A,B,K,tol)
-%MAXPERIOD_SOS  Largest sampling period certified by the degree-4 SOSTOOLS
-%  matrix-SOS sampled-data analysis (bisection on the slack sign).
-Atil = [A B; zeros(1,3)];  Jtil = [eye(2) [0;0]; K 0];
+function r = radius(Atil,K,T)
+%RADIUS  State transition between two samples, including the held input.
+E = expm(Atil*T);
+r = max(abs(eig(E(1:2,:)*[eye(2); K])));
+end
+
+function T = findperiod_sos(Atil,Jtil,tol)
+%FINDPERIOD_SOS  Candidate period from bisection on the slack.
 lo = 0.05; hi = 6.0;
-if slackval(Atil,Jtil,lo) <= tol, T = 0; return; end
+assert(slackval(Atil,Jtil,lo) > tol,'The starting period failed the SOS test.');
 if slackval(Atil,Jtil,hi) >  tol, T = hi; return; end
 for it = 1:22
     mid = 0.5*(lo+hi);
@@ -106,9 +115,9 @@ end
 
 % =========================================================================
 function s = slackval(Atil,Jtil,Tbar)
-%SLACKVAL  Optimal slack of the sampled-data analysis as a PURE SOSTOOLS matrix
+%SLACKVAL  Compute the slack of the sampled-data test using a matrix
 %  sum-of-squares in the normalized timer theta = tau/Tbar in [0,1] (degree-4
-%  certificate, interval multiplier theta(1-theta)).  Feasible iff s > 0.
+%  certificate, interval multiplier theta(1-theta)).  We require s > tol.
 n = size(Atil,1);
 pvar th; sl = dpvar('sl');
 prog = sosprogram(th);  prog = sosdecvar(prog, sl);
@@ -125,8 +134,18 @@ P0 = subs(P,th,0);  P1 = subs(P,th,1);
 prog = sosmatrixineq(prog, P1 - Jtil.'*P0*Jtil - sl*eye(n));
 prog = sossetobj(prog, -sl);
 o.solver = 'sedumi';  o.params.fid = 0;
-prog = sossolve(prog, o);
+% The slack is free to be negative. Only a successful solve can decide
+% which bisection bound to update or whether to retain a gain.
+[prog,info] = sossolve(prog,o);
+assert(isstruct(info) && isscalar(info) && all(isfield(info,{'pinf','dinf','numerr'})), ...
+    'mvst:sdSolverStatus','Missing SeDuMi status at T = %.17g.',Tbar);
+assert(info.pinf == 0 && info.dinf == 0 && info.numerr == 0, ...
+    'mvst:sdSolverStatus', ...
+    'SeDuMi failed at T = %.17g (pinf=%g, dinf=%g, numerr=%g).', ...
+    Tbar,info.pinf,info.dinf,info.numerr);
 s = double(sosgetsol(prog, sl));
+assert(isscalar(s) && isreal(s) && isfinite(s), ...
+    'mvst:sdInvalidSlack','Invalid slack at T = %.17g.',Tbar);
 end
 
 % =========================================================================

@@ -1,19 +1,17 @@
 function res = mvst_solve_infinite_tv(sys, Tinf, opts)
-%MVST_SOLVE_INFINITE_TV  Infinite-horizon dual variable, TIME-VARYING.
-%   RES = MVST_SOLVE_INFINITE_TV(SYS,TINF) returns the infinite-horizon dual
-%   P_inf(t) of a time-varying system whose coefficients settle as t grows
-%   (e.g. A(t)=A0+A1*exp(-t) -> A0).  The construction:
-%     1. freeze the coefficients at the large time TINF (where the system is
-%        essentially LTI) and solve the LTI infinite-horizon I-GRE -> P_LTI;
-%     2. integrate the time-varying differential I-GRE backward from TINF
-%        seeded with the terminal value P_LTI.
-%   The result P_inf(t) on [0,TINF] is the genuine infinite-horizon dual of
-%   the time-varying system; it settles to the asymptotic value P_LTI.
-%   Seeding the terminal with P_LTI (rather than 0) removes the
-%   finite-horizon terminal transient, so P_inf(t) is meaningful up to TINF.
+%MVST_SOLVE_INFINITE_TV  Approximate the time-varying infinite-horizon dual.
+%   RES = MVST_SOLVE_INFINITE_TV(SYS,TINF) approximates P_inf(t) on
+%   [0,TINF] for a system whose coefficients approach constant values.
+%   The routine freezes the coefficients at TINF, solves the resulting
+%   algebraic I-GRE and uses its solution as the terminal value for the
+%   backward integration of the time-varying differential I-GRE.
+%   If the coefficients still vary after TINF, the frozen solution need
+%   not equal P_inf(TINF). The routine provides no truncation error bound.
 %
-%   RES has fields .t, .P (single mode: n x n x nt; multi-mode: 1xM cell),
-%   .K (same shape), .Plti (1xM cell, the asymptotic LTI dual), .Klti.
+%   RES.t contains the time grid. RES.P and RES.K are n x n x nt and
+%   m x n x nt arrays for one mode and 1 x M cells of such arrays for
+%   multiple modes. RES.Plti and RES.Klti are 1 x M cells containing
+%   the solution and gains for the frozen system.
 %
 %   See also MVST_SOLVE_INFINITE, MVST_SOLVE_FINITE_TV, MVST_DRE_CT_TV.
 if nargin < 3; opts = struct(); end
@@ -28,7 +26,7 @@ M  = numel(sys.modes);
 n  = sys.modes{1}.n;
 rt = mvst_getf(opts,'reltol',1e-8);
 
-% --- asymptotic LTI system: freeze coefficients at t = Tinf ---
+% --- Freeze coefficients at t = Tinf ---
 sys0 = sys;
 for i = 1:M; sys0.modes{i} = snapshot(sys.modes{i}, Tinf); end
 ri   = mvst_solve_infinite(sys0, opts);

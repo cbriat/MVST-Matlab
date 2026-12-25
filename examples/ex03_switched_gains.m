@@ -1,9 +1,10 @@
-%% EX03_SWITCHED_GAINS  Switched system: P(t), gains, and the three regimes.
-%  Infinite-horizon per-mode gains are constant (exported).  The
-%  finite-horizon dual variable P(t), integrated backward through a
-%  switching schedule, is continuous at switches (identity jump) but its
-%  derivative and the active gain K(t) change at each switch; both are
-%  plotted.  The long-term average rate rho* comes from a forced simulation.
+%% EX03_SWITCHED_GAINS  Finite-horizon LQ control for a prescribed schedule.
+%  The four-second example alternates modes 2 and 1 every 0.5 seconds.
+%  P(4) = 0. Both modes share B, R and the diffusion matrices, so the
+%  finite-horizon gain is continuous at switches, as is P.
+%  We also compute the infinite-horizon gains for each mode in isolation.
+%  A separate forced simulation provides a 30-second average for the
+%  earlier editions of the book. It starts in mode 1.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults();
@@ -13,7 +14,7 @@ modes = D.sw.modes; Td = D.sw.Tdwell; M = numel(modes); n = modes{1}.n;
 % per-mode infinite-horizon gains (constant)
 Kinf = cell(1,M);
 for i = 1:M; [~, Kinf{i}] = mvst_care_ct(modes{i}); end
-fprintf('K1_inf = [% .4f % .4f],  K2_inf = [% .4f % .4f]\n', Kinf{1}, Kinf{2});
+fprintf('Modes held separately, K1_inf = [% .4f % .4f],  K2_inf = [% .4f % .4f]\n', Kinf{1}, Kinf{2});
 
 % ---- finite-horizon backward Riccati through a switching schedule ----
 T = 4; sw = Td:Td:(T-1e-9); edges = [0 sw T];
@@ -36,7 +37,21 @@ for i = numel(edges)-1:-1:1                 % integrate intervals backward
 end
 [t, ix] = sort(t); Pt = Pt(:,:,ix); Kt = Kt(:,:,ix);
 
-% ---- long-term average rate via forced switched simulation ----
+% Both integrations at each switch have the same terminal/initial state
+% block. Check the finite-horizon gains on both sides using the shared data.
+assert(norm(Pt(:,:,end),'fro') < 1e-12, 'The terminal matrix must vanish.');
+for tsw = sw
+    idx = find(t == tsw);
+    assert(numel(idx) == 2, 'Expected both values at the switch.');
+    assert(norm(Pt(:,:,idx(1))-Pt(:,:,idx(2)),'fro') < 1e-10, ...
+        'The dual variable must be continuous at the switch.');
+    assert(norm(Kt(:,:,idx(1))-Kt(:,:,idx(2))) < 1e-10, ...
+        'The shared input and diffusion data imply continuous gains here.');
+end
+
+% ---- Separate forced comparison for the legacy RhoSw macro ----
+% Alternate the two gains computed in isolation. The forcing W is 0.2 I_2.
+% This computes the accumulated cost divided by tf for this one schedule.
 tf = 30; tks = Td:Td:(tf-1e-9); sq = 1 + mod(0:numel(tks), M);
 Acl = cell(1,M); Lc = cell(1,M); L = cell(1,M);
 for i = 1:M
@@ -48,8 +63,8 @@ end
 iv = cell(1,numel(tks)+1);
 for i = 1:numel(iv); mi = sq(i); iv{i} = struct('Acl',Acl{mi},'Lc',Lc{mi},'W',modes{mi}.W,'L',L{mi}); end
 av = mvst_simulate_impulsive(iv, tks, @(X,k) X, modes{1}.X0, tf, struct('npts',16));
-rho = av.runavg(end);
-fprintf('rho* (forced steady state) = %.4f\n', rho);
+rho30 = av.runavg(end);
+fprintf('Forced average over %.0f seconds = %.6f\n', tf, rho30);
 
 % ---- export ----
 w = mvst_texdata(fullfile(mvst_figdir(),'data','ex_switched.tex'));
@@ -58,10 +73,10 @@ w.mat('BswOne', modes{1}.B); w.mat('BswTwo', modes{2}.B);
 w.mat('QswOne', modes{1}.Q); w.mat('QswTwo', modes{2}.Q);
 w.num('RswOne', modes{1}.R); w.num('RswTwo', modes{2}.R);
 w.mat('KswInfOne', Kinf{1}); w.mat('KswInfTwo', Kinf{2});
-w.num('Tdwellsw', Td); w.num('RhoSw', rho);
+w.num('Tdwellsw', Td); w.num('RhoSw', rho30);
 w.close();
 
-% ---- figure: P(t) (continuous, kinks) and K(t) (jumps at switches) ----
+% ---- Finite-horizon solution for the schedule starting in mode 2 ----
 fig = figure('Color','w','Units','centimeters','Position',[2 2 16 11]);
 tl = tiledlayout(fig,2,1,'TileSpacing','compact','Padding','compact');
 

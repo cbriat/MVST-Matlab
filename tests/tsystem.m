@@ -170,6 +170,23 @@ classdef tsystem < matlab.unittest.TestCase
                 'thin() must reproduce the source system field-for-field.');
         end
 
+        function fromstructSynthesisFields(tc)
+            p = struct('A0',-eye(2),'B0',[1;0],'Bw',eye(2),'C',eye(2));
+            p.Bwc = cat(3,eye(2),[0 1;2 0]);
+            p.Dwc = {p.Bwc(:,:,1),p.Bwc(:,:,2)};
+            p.Du = [0;3];
+            p.J = cat(3,0.2*eye(2),0.1*eye(2));
+            p.Jw = cat(3,[4 0;0 5],[6 0;0 7]);
+            p.CJ = eye(2);
+            p.DJu = [8;9];
+            p.DJw = [10 11;12 13];
+            S = mvst.System.fromstruct(p);
+            md = S.thin();
+            for key = {'Bwc','Dwc','Du','Jw','DJu','DJw'}
+                tc.verifyEqual(md.(key{1}),p.(key{1}));
+            end
+        end
+
         function fromstructSampledRoundtrip(tc)
             % A thin mode carrying the sampled-data extension fields.
             md = mvst_mode([-1 1; 0 -1], [0; 1], eye(2), 1, 'J', eye(2));

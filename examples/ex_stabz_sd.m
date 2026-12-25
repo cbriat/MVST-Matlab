@@ -1,20 +1,8 @@
 function ex_stabz_sd()
-%EX_STABZ_SD  Sampled-data system: mean-square stabilization by design and
-%  certify.  Synthesis mirror of ex:stab:sd.  The plant with multiplicative
-%  noise
-%     dx = (A x + B u) dt + Ac x dW1,   u = K x(t_k) held on (t_k,t_{k+1}],
-%  is sampled at the fixed period Tbar.  The sampled gain sits inside the
-%  non-invertible refresh map Jtil = [I 0; K 0], so the synthesis is NOT
-%  convex; the gain is DESIGNED from the continuous flow synthesis condition on
-%  the plant (solved as a matrix sum-of-squares program with arbitrary
-%  dwell-time through mvst_stabz_sos) and the closed
-%  loop is then CERTIFIED by the periodic-sampling design condition (lifted
-%  augmented one-period monodromy radius < 1).  Open/closed measure: that
-%  monodromy radius.
-
-here = fileparts(mfilename('fullpath'));
-root = fullfile(here,'..');
-% requires mvst_setup (library and solvers on the path)
+%EX_STABZ_SD  Periodic state feedback for a stochastic plant.
+% dx = (A*x+B*u) dt + (Ac*x+B1*u) dW. The input u = K*x(t_k) is held
+% on [t_k,t_{k+1}). Compute K by continuous-time synthesis and check
+% the augmented second-moment monodromy at the specified period.
 mvst_latexdefaults(); gc = mvst_gemcolors();
 figdir = mvst_figdir();
 
@@ -23,10 +11,12 @@ A = [0 1; 2 0.1]; B = [0; 1]; Ac = 0.2*eye(n); Tbar = 0.25;
 B1 = 0.1*[0; 1];        % input selector actuating the diffusion channel B_{u,1} (eq SD data)
 
 rc = mvst_stabz_sos(struct('A0',A,'B0',B,'Ac',Ac,'Bc',B1), struct('type','arbitrary'));
+assert(rc.feas && isfinite(rc.slack),'No feasible continuous-time gain returned.');
 Kc = rc.Kfun(0);                               % continuous design (flow SOS)
 [radOpen,  Mfo, MJo] = sdmono(A, B, Ac, B1, zeros(m,n), Tbar, n, m);
 [radClosed,Mfc, MJc] = sdmono(A, B, Ac, B1, Kc,          Tbar, n, m);
 
+assert(radClosed < 1,'The gain failed the periodic stability test.');
 T = 8*Tbar; dt = 1e-3; nreal = 16; x0 = [1; -1];
 [t, Xo, ~ ] = sim_sd(A, B, Ac, B1, zeros(m,n), Tbar, x0, T, dt, nreal, 71);
 [~, Xc, Uc] = sim_sd(A, B, Ac, B1, Kc,          Tbar, x0, T, dt, nreal, 71);

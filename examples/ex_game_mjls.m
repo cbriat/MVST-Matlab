@@ -1,18 +1,10 @@
 %% EX_GAME_MJLS  State-feedback H-infinity game for a two-mode Markov-jump system.
-%  Zero-sum game with minimizer control u and maximizer disturbance w.  For
-%  each mode the critical disturbance level gamma*_i is found by bisection;
-%  gstar = max(gstar_1,gstar_2) is the WORST-MODE level, a per-mode reference
-%  value: the critical level of the coupled game solves the coupled HJI
-%  equations and can be larger or smaller (stochastic switching can degrade
-%  or improve the achievable attenuation).  The saddle-point
-%  gains and the infinite-horizon game value are evaluated at gamma = 1.2*gstar
-%  over a long horizon (mode 1).  Two single-panel figures are produced: the
-%  convergence of the finite-horizon game value P_T(0) and the infinite-horizon
-%  game value versus the disturbance level gamma.
-% The critical
-% levels use the LONG-HORIZON criterion of the game library (horizon 1000,
-% relative bracket 1e-6, uniform Isaacs margin lambda_min(Theta) >= 1e-6 gamma^2
-% along the whole backward solution).
+%  The maximum of the two frozen-mode algebraic estimates is a reference
+%  level. The coupled problem uses the generator Pig and its own bisection.
+%  Each coupled trial integrates to horizon 1000 with an event for loss of
+%  the pivot margin. The relative tolerance of the bisection is 1e-6.
+%  Both plots concern mode 1 of the coupled problem. The trace is evaluated
+%  at horizon 12. The design level is 1.2 times the coupled estimate.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
@@ -32,32 +24,36 @@ Chan = {{Ci},{Ci}};                          % 1 x M cell of 1 x q channel cells
 Dwc  = {0.1*[1;0]};                          % shared disturbance-mult. column
 
 % ----- worst-mode critical level (per-mode reference value) -----
-Tlong = 1000; rtol = 1e-6;                   % long-horizon criterion (see header)
-[gstar1,~,inf1] = mvst_game_gamma_ct(A1,Bu,Bw,Q,Ru,Tlong,{Ci},Dwc,rtol);
-[gstar2,~,inf2] = mvst_game_gamma_ct(A2,Bu,Bw,Q,Ru,Tlong,{Ci},Dwc,rtol);
+Tlong = 1000; rtol = 1e-6;
+[gstar1,~,inf1] = mvst_game_gamma_ct(A1,Bu,Bw,Q,Ru,[],{Ci},Dwc,rtol);
+[gstar2,~,inf2] = mvst_game_gamma_ct(A2,Bu,Bw,Q,Ru,[],{Ci},Dwc,rtol);
 gstar  = max(gstar1,gstar2);                 % worst-mode level (reference)
 
-% ----- EXACT coupled critical level: bisection on the boundedness of the
+% ----- Coupled critical level estimate: bisection on the boundedness of the
 %       COUPLED game (HJI) Riccati equations (generator coupling) --------
 [gstarC,~,infC] = mvst_game_gamma_ct_mjls({A1,A2}, Bu, Bw, Q, Ru, Pig, Tlong, Chan, Dwc, rtol);
 gam    = 1.2*gstarC;
 
-% ----- coupled infinite-horizon duals and mode-1 saddle gains -----------
+% ----- Coupled Riccati matrices and approximate mode-1 gains -----------
 Pc   = mjls_game_dre({A1,A2}, Bu, Bw, Q, Ru, Pig, gam, 30, Chan, Dwc);
-Pinf = Pc{1};
-Ku   = -(Ru\(Bu.'*Pinf));
-% Maximizer saddle gain of the coupled HJI-GRE with the diffusion channels
+P1 = Pc{1};
+Pcheck = mjls_game_dre({A1,A2}, Bu, Bw, Q, Ru, Pig, gam, 60, Chan, Dwc);
+for i = 1:2
+    assert(norm(Pc{i}-Pcheck{i}) < 1e-6, 'Check convergence of the coupled gains.');
+end
+Ku   = -(Ru\(Bu.'*P1));
+% Maximizing gain of the coupled HJI-GRE with the diffusion channels
 % (the w-block of eq:game:Ks):
 %   Kw = Theta_1^{-1}(Bw'P_1 + sum_l Dwc{l}'P_1 C_{1,l}),
 %   Theta_1 = gam^2 I - sum_l Dwc{l}'P_1 Dwc{l}.
-Th1  = gam^2 - Dwc{1}.'*Pinf*Dwc{1};
-Kw   = Th1\(Bw.'*Pinf + Dwc{1}.'*Pinf*Chan{1}{1});
+Th1  = gam^2 - Dwc{1}.'*P1*Dwc{1};
+Kw   = Th1\(Bw.'*P1 + Dwc{1}.'*P1*Chan{1}{1});
 
 fprintf('MJLS game: gstar1 %.4f, gstar2 %.4f, worst %.4f\n', ...
     gstar1, gstar2, gstar);
-fprintf('MJLS game: exact coupled level %.4f, gam %.4f\n', gstarC, gam);
+fprintf('MJLS game: estimated coupled level %.4f, gam %.4f\n', gstarC, gam);
 fprintf(['MJLS game brackets: mode1 (%.6f,%.6f] mode2 (%.6f,%.6f] coupled (%.6f,%.6f];\n' ...
-         '  min eig Theta at the feasible ends: %.4f, %.4f, %.4f\n'], ...
+         '  min eig Theta at the accepted levels: %.4f, %.4f, %.4f\n'], ...
     inf1.lo, inf1.hi, inf2.lo, inf2.hi, infC.lo, infC.hi, ...
     inf1.thetaMin, inf2.thetaMin, infC.thetaMin);
 fprintf('MJLS game: Ku = [%.4f %.4f], Kw = [%.4f %.4f], lambda_min(Q - gam^2 Kw''Kw) = %.4f\n', ...
@@ -75,28 +71,28 @@ w.close();
 % ----- figure 1: convergence of the game value P_T(0) (mode 1) -----
 Tg = linspace(0.1,8,40); P0 = zeros(2,2,numel(Tg));
 for k = 1:numel(Tg)
-    [~,Ptk] = mvst_game_dre_ct(A1,Bu,Bw,Q,Ru,gam,[0 Tg(k)],[],[],{Ci},Dwc);
-    P0(:,:,k) = Ptk(:,:,1);
+    Ptk = mjls_game_dre({A1,A2}, Bu, Bw, Q, Ru, Pig, gam, Tg(k), Chan, Dwc);
+    P0(:,:,k) = Ptk{1};
 end
 game_conv_fig(Tg, P0, ...
     'Markov-jump game: convergence of the game value $P_T(0)$', ...
     fullfile(mvst_figdir(),'ex_game_mjls_conv.pdf'), gc);
 
-% ----- figure 2: infinite-horizon game value versus gamma (mode 1) -----
-gg = linspace(1.02*gstar, 3*gstar, 40); vv = zeros(size(gg));
+% ----- figure 2: finite-horizon trace versus gamma (coupled game, mode 1) -----
+gg = linspace(1.02*gstarC, 3*gstarC, 40); vv = zeros(size(gg));
 for k = 1:numel(gg)
-    [~,Ptk] = mvst_game_dre_ct(A1,Bu,Bw,Q,Ru,gg(k),[0 12],[],[],{Ci},Dwc);
-    vv(k) = trace(Ptk(:,:,1));
+    Ptk = mjls_game_dre({A1,A2}, Bu, Bw, Q, Ru, Pig, gg(k), 12, Chan, Dwc);
+    vv(k) = trace(Ptk{1});
 end
-game_val_fig(gg, vv, gstar, ...
+game_val_fig(gg, vv, gstarC, ...
     'Markov-jump game value vs.\ disturbance level $\gamma$', ...
     fullfile(mvst_figdir(),'ex_game_mjls_val.pdf'), gc);
 
-% ----- combined 2-up: value convergence (left) + value vs gamma (right) -----
+% ----- combined 2-up: value convergence (top) + trace vs gamma (bottom) -----
 figc = figure('Color','w','Units','centimeters','Position',[2 2 14 15]);
 tlc = tiledlayout(figc,2,1,'TileSpacing','compact','Padding','compact');
-game_conv_ax(nexttile(tlc), Tg, P0, '(a) game-value convergence', gc);
-game_val_ax(nexttile(tlc), gg, vv, gstar, '(b) value vs.\ disturbance level $\gamma$', gc);
+game_conv_ax(nexttile(tlc), Tg, P0, '(a) Coupled game, mode 1', gc);
+game_val_ax(nexttile(tlc), gg, vv, gstarC, '(b) Coupled game, mode 1, $T=12$', gc);
 mvst_savepdf(figc, fullfile(mvst_figdir(),'ex_game_mjls_combined.pdf'));
 
 % ========================================================================
@@ -118,7 +114,7 @@ h(2) = plot(ax, Tg, reshape(P0(1,2,:),1,[]), '-s', 'LineWidth',1.8, ...
 h(3) = plot(ax, Tg, reshape(P0(2,2,:),1,[]), '-^', 'LineWidth',1.8, ...
             'MarkerSize',3, 'Color',gc.order(3,:));
 xlabel(ax,'$T$','Interpreter','latex');
-ylabel(ax,'game value matrix $P_T(0)$ entries','Interpreter','latex');
+ylabel(ax,'entries of $P_{1,T}(0)$','Interpreter','latex');
 lg = legend(ax, h, {'$P_{11}$','$P_{12}$','$P_{22}$'}, ...
             'Interpreter','latex','Orientation','horizontal', ...
             'Location','southoutside');
@@ -136,14 +132,14 @@ end
 
 % ========================================================================
 function game_val_ax(ax, gg, vv, gstar, ttl, gc)
-%GAME_VAL_AX  Infinite-horizon game value tr P_inf versus gamma, with gamma*.
+%GAME_VAL_AX  Mode-1 trace at T = 12 and the estimated coupled level.
 hold(ax,'on'); box(ax,'on'); grid(ax,'on');
 h(1) = plot(ax, gg, vv, '-', 'LineWidth',1.8, 'Color',gc.order(1,:));
 h(2) = xline(ax, gstar, '--', 'LineWidth',1.8, 'Color',[0.5 0.5 0.5]);
 xlim(ax, [gstar - 0.03*(gg(end)-gstar), gg(end)]);   % curve fills the axis
 xlabel(ax,'$\gamma$','Interpreter','latex');
-ylabel(ax,'game value $\mathrm{tr}\,P_\infty$','Interpreter','latex');
-lg = legend(ax, h, {'$\mathrm{tr}\,P_\infty(\gamma)$','$\gamma^\star$'}, ...
+ylabel(ax,'$\mathrm{tr}(P_{1,12}(0))$','Interpreter','latex');
+lg = legend(ax, h, {'$\mathrm{tr}(P_{1,12}(0))$','estimate of $\gamma^\star$'}, ...
             'Interpreter','latex','Orientation','horizontal', ...
             'Location','southoutside');
 set(lg,'Box','off'); set(ax,'FontSize',11);
@@ -152,7 +148,7 @@ end
 
 % ========================================================================
 function Pc = mjls_game_dre(Ac, Bu, Bw, Q, Ru, Pig, g, Tlong, Chan, Dwc)
-%MJLS_GAME_DRE  Settled duals of the coupled game Riccati at level g, folding
+%MJLS_GAME_DRE  Finite-horizon matrices of the coupled game at level g with
 %   the per-mode state-multiplicative channels CHAN (1 x M cell of 1 x q cells)
 %   and the shared disturbance-multiplicative channels DWC (1 x q cell): each
 %   mode gains sum_l Chan{i}{l}'P_i Chan{i}{l} and the maximizer Hessian
@@ -170,10 +166,15 @@ for ii = 1:M; hasNoise = hasNoise || any(cellfun(@(x) nnz(x)>0, Chan{ii})); end
 BuRu = Bu*(Ru\Bu.'); BwBw = Bw*Bw.';
 opts = odeset('RelTol',1e-8,'AbsTol',1e-10, ...
               'Events',@(s,p) mvst_odecap(p,1e6));
-[~, Y] = ode45(@(s,p) rhs(p), [0 Tlong], zeros(M*n*n,1), opts);
+[sout, Y] = ode45(@(s,p) rhs(p), [0 Tlong], zeros(M*n*n,1), opts);
+assert(sout(end) == Tlong && all(isfinite(Y(:))), ...
+    'The coupled game integration did not reach the requested horizon.');
 Pc = cell(1,M);
 for i = 1:M
     Pi_ = reshape(Y(end,(i-1)*n*n+1:i*n*n).',n,n); Pc{i} = (Pi_+Pi_.')/2;
+    ThEnd = g^2*eye(m);
+    for l = 1:qd; ThEnd = ThEnd - Dwc{l}.'*Pc{i}*Dwc{l}; end
+    assert(min(eig(ThEnd)) > 0, 'Loss of a coupled disturbance pivot.');
 end
     function dp = rhs(p)
         P = cell(1,M);
@@ -194,10 +195,7 @@ end
                     v    = v    + Chan{i}{l}.'*P{i}*Dwc{l};
                     Th   = Th   - Dwc{l}.'*P{i}*Dwc{l};
                 end
-                % Escape guard (mirrors the library backend): if the maximizer
-                % Hessian Theta loses positivity the game value escapes; return a
-                % NaN derivative so ode45 stops (with mvst_odecap) rather than
-                % grinding on a near-singular Theta\v solve.
+                % A failed pivot must prevent use of the trial solution.
                 [~,pc] = chol((Th+Th.')/2);
                 if pc ~= 0; dp = nan(M*n*n,1); return; end
                 G = Ac{i}.'*P{i} + P{i}*Ac{i} + cpl + Q ...

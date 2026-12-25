@@ -1,20 +1,19 @@
 function ex_stabz_poissample()
 %EX_STABZ_POISSAMPLE  Sampled-data system with Poissonian sampling: mean-square
-%  stabilization by design and certify.  Synthesis mirror of ex:stab:poissample.
+%  stabilization of the plant in ex:stab:poissample.
 %  The plant with multiplicative noise
-%     dx = (A x + B u) dt + Ac x dW1,   u = K x(t_k) held on (t_k,t_{k+1}],
-%  is sampled at exponentially distributed instants of rate lam (Poissonian
-%  sampling).  The state is extended to z = col(x,u): the flow holds the input
+%     dx = (A x + B u) dt + Ac x dW1,   u = K x(t_k) held on [t_k,t_{k+1}),
+%  is sampled at the arrivals of a Poisson process of rate lam.
+%  The state is extended to z = col(x,u). The flow holds the input
 %  (Atil = [A B; 0 0], Actil = [Ac 0; 0 0]) and the sample refreshes it through
 %  the non-invertible map Jtil = [I 0; K 0].  Averaging over the Poisson
 %  sampling sends the refresh into the flow, giving the rate-weighted lifted
 %  operator F(Z) = He(Atil Z) + Actil Z Actil' + lam (Jtil Z Jtil' - Z).
-%  The gain sits inside Jtil, so the synthesis is NOT convex: the gain is
-%  DESIGNED from the continuous flow synthesis condition on the plant (solved as
-%  a matrix sum-of-squares program with arbitrary dwell-time through
-%  mvst_stabz_sos) and the closed loop is then CERTIFIED by the rate-weighted
-%  analysis condition (augmented rate-weighted lifted abscissa < 0).
-%  Open/closed measure: that augmented rate-weighted spectral abscissa.
+%  The restriction U = [K 0]Y is bilinear in K and Y. We first design
+%  K for the continuous-time plant using mvst_stabz_sos. We then verify
+%  that the spectral abscissa of the augmented operator is negative.
+%  The paths use an Euler approximation with at most one refresh per
+%  step, of probability lam*dt. The second moment is computed from F.
 
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
@@ -26,9 +25,11 @@ n = 2; m = 1;
 A = [0 1; 0 0]; B = [0; 1]; Ac = 0.2*eye(n); lam = 8.0;   % master double integrator (eq poissample data)
 
 rc = mvst_stabz_sos(struct('A0',A,'B0',B,'Ac',Ac), struct('type','arbitrary'));
+assert(rc.feas,'No verified gain returned (%s).',rc.status);
 Kc = rc.Kfun(0);                               % continuous design (flow SOS)
 [absOpen,   Mo] = poisop(A, B, Ac, zeros(m,n), lam, n, m);   % open loop: Jtil=[I 0;0 0]
 [absClosed, Mc] = poisop(A, B, Ac, Kc,          lam, n, m);
+assert(isfinite(absClosed) && absClosed < 0,'Check closed-loop stability.');
 
 % ------------------- sample paths (random Poisson sampling) -----------------
 T = 4; dt = 2e-3; nreal = 16; x0 = [1; -1];
@@ -72,8 +73,7 @@ end
 end
 
 function [t, X, U] = sim_poisson(A, B, Ac, K, lam, x0, T, dt, nreal, seed)
-% Sample paths of the actual sampled-data jump diffusion with Poisson
-% sampling: Euler flow holding u; at each Poisson instant u <- K x.
+% Hold u during each Euler step and refresh it with probability lam*dt.
 rng(seed); n = numel(x0); m = size(K,1); nt = round(T/dt)+1; t = (0:nt-1)*dt;
 X = zeros(n,nt,nreal); U = zeros(m,nt,nreal);
 for r = 1:nreal
@@ -82,7 +82,7 @@ for r = 1:nreal
         X(:,k,r) = x; U(:,k,r) = u;
         if k < nt
             x = x + (A*x + B*u)*dt + (Ac*x)*(sqrt(dt)*randn);
-            if rand < lam*dt; u = K*x; end     % Poisson sample: refresh held input
+            if rand < lam*dt; u = K*x; end     % Bernoulli approximation of the refresh
         end
     end
 end

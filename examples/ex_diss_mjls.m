@@ -1,31 +1,13 @@
 %% EX_DISS_MJLS  Stabilization by random switching, and its dissipativity.
-%  Two-mode Markov-jump diffusion in which mode 1 is OPEN-LOOP UNSTABLE and
-%  mode 2 is stable.  Neither the unstable mode in isolation nor a frozen
-%  average is mean-square stable a priori, yet the Markov-chain switching
-%  between the two modes renders the overall second-moment dynamics
-%  mean-square stable (the classic "stabilization by random switching"
-%  illustration).  Because mode 1 is not bounded-real on its own, its
-%  worst-mode L2-gain is infinite, whereas the COUPLED mean-square gain of
-%  the switched system is finite: switching also restores a finite
-%  disturbance-to-output gain.
+%  Mode 1 is unstable and mode 2 is stable in isolation. For the
+%  specified transition rates the Markov jump system is mean-square
+%  stable and has a finite mean-square L2-gain.
 %
-%  Two figures are produced:
-%    diss_mjls_sample.pdf : Monte-Carlo sample paths of |x(t)| under the
-%                           random mode signal (segments grow while the
-%                           chain sits in the unstable mode, but the paths
-%                           decay overall), with the active mode shaded;
-%    diss_mjls_ms.pdf     : the mean-square E|x(t)|^2, computed EXACTLY by
-%                           propagating the coupled second moments and
-%                           cross-checked by the Monte-Carlo average, shown
-%                           decaying to zero on a logarithmic scale, next to
-%                           the diverging mean-square of the frozen unstable
-%                           mode for contrast.
-%  METHOD.  The coupled mean-square L2-gain is certified GENERICALLY on the
-%  product cone (H^n)^2 through the SOSTOOLS routine MVST_DISS_SOS_MODES (dwell
-%  type 'ctmjls', supply 'l2gain', mode 'gamma'): per-mode storages {P_i} with
-%  the flow dissipation operator C_M(P_i) >= 0 augmented by the Markov-generator
-%  coupling sum_j Pi(i,j) P_j.  The previous exact coupled bounded-real Riccati
-%  value (MVST_L2GAIN_CT_MJLS) is printed as a cross-check.
+%  Shading in the sample plot indicates the mode of the first path.
+%  For zero input, propagate the coupled second moments and compare
+%  the mean square with that of the first mode in isolation.
+%  Estimate the gain by integrating the coupled Riccati equations
+%  and compare it with the result of MVST_DISS_SOS_MODES.
 here = fileparts(mfilename('fullpath'));
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
@@ -49,21 +31,16 @@ n = 2; Mn = 2;
 
 % ----- mode spectra and the mean-square spectral abscissa ----------------
 ab1 = max(real(eig(A1)));  ab2 = max(real(eig(A2)));
-Lms = mjls_ms_operator({A1,A2}, Pig, Cscale);  % coupled 2nd-moment operator (w-diffusion incl.)
+Lms = mjls_ms_operator({A1,A2}, Pig, Cscale);  % coupled 2nd-moment operator (zero input)
 absMS = max(real(eig(Lms)));                   % < 0  <=>  mean-square stable
 % stationary distribution of the chain
 ns = null(Pig.');  pistat = abs(ns(:,1)); pistat = pistat/sum(pistat);
 
 % ----- coupled mean-square L2-gain (finite despite the unstable mode) ----
-%  AUTHORITATIVE value: exact coupled bounded-real Riccati carrying BOTH the
-%  state-multiplicative channel Cchan and the disturbance-multiplicative
-%  channel Dwc (MVST_L2GAIN_CT_MJLS).  The product-cone SOS routine
-%  MVST_DISS_SOS_MODES now folds BOTH channels (.Ac per mode and shared .Dwc),
-%  so it is a full cross-check on the exact value.
-% Long shooting horizon (1000) and tight relative tolerance (1e-6): the
-% finite-horizon escape test under-estimates the gain (the
-% default horizon 60 / tolerance 1e-3 gave 2.0791 against the LMI 2.0839).
-gamC    = mvst_l2gain_ct_mjls({A1,A2}, Bw, {C1,C2}, Dw, Pig, 1000, Cchan, Dwc, 1e-6);  % exact (full)
+% Both gain calculations include the state and disturbance diffusions.
+% For the Riccati calculation use a horizon of 1000 and a relative
+% bisection tolerance of 1e-6.
+gamC    = mvst_l2gain_ct_mjls({A1,A2}, Bw, {C1,C2}, Dw, Pig, 1000, Cchan, Dwc, 1e-6);
 Ac4 = zeros(n,n,1,Mn); Ac4(:,:,1,1) = Cscale*eye(n); Ac4(:,:,1,2) = Cscale*eye(n);
 rC = mvst_diss_sos_modes(struct('A0',cat(3,A1,A2),'Bw',Bw,'C',cat(3,C1,C2), ...
         'Dw',Dw,'Pig',Pig,'Ac',Ac4,'Dwc',Dwc{1}), struct('type','l2gain'), struct('type','ctmjls'), 'gamma');
@@ -78,15 +55,15 @@ nu = mvst_isp_margin_ct(A2, Bw, C2, Dw, {Cscale*eye(n)}, Dwc);
 fprintf('MJLS: eig(A1) max = %.3f (unstable), eig(A2) max = %.3f (stable)\n',ab1,ab2);
 fprintf('MJLS: mean-square spectral abscissa = %.4f (stable iff < 0)\n',absMS);
 fprintf('MJLS: stationary dist = [%.3f %.3f]\n',pistat(1),pistat(2));
-fprintf('MJLS: coupled mean-square L2-gain (exact, full channels) = %.4f\n',gamC);
-fprintf('  [cross-check] exact=%.4f  SOS(full channels)=%.4f  |SOS-exact|=%.2e\n', ...
+fprintf('Estimated coupled mean-square L2-gain at horizon 1000 is %.6f\n',gamC);
+fprintf('  Riccati estimate %.6f, SOS estimate %.6f, difference %.2e\n', ...
         gamC, gamSOS, abs(gamSOS-gamC));
-fprintf('MJLS: ISP index of the stable mode (with diffusion) nu = %.4f\n', nu);
+fprintf('Estimated ISP index of the stable mode (with diffusion) nu = %.4f\n', nu);
 
 % ----- EXACT mean-square by propagating the coupled second moments -------
 x0 = [1;1];  X0 = x0*x0';
 Tend = 8; nt = 801; tg = linspace(0,Tend,nt);
-Ems = mjls_ms_curve({A1,A2}, Pig, pistat, X0, tg, Cscale);   % E|x(t)|^2 (exact, w-diffusion incl.)
+Ems = mjls_ms_curve({A1,A2}, Pig, pistat, X0, tg, Cscale);   % E||x(t)||^2 (exact, zero input)
 % frozen unstable mode 1 for contrast: mode-1 second-moment flow WITH the
 % state-multiplicative diffusion, d/dt X = A1 X + X A1' + Cscale^2 X.
 Efr = zeros(1,nt);
@@ -100,8 +77,8 @@ end
 % ----- Monte-Carlo sample paths of the switched diffusion ----------------
 npath = 200;  showp = 12;
 [Xpaths, modeSig] = mjls_montecarlo({A1,A2}, Pig, pistat, x0, tg, npath, Cscale);
-normPaths = squeeze(sqrt(sum(Xpaths.^2,1)));    % nt x npath  = |x(t)|
-Emc = mean(sum(Xpaths.^2,1),3);                 % Monte-Carlo E|x|^2 (1 x nt)
+normPaths = squeeze(sqrt(sum(Xpaths.^2,1)));    % nt x npath  = ||x(t)||
+Emc = mean(sum(Xpaths.^2,1),3);                 % Monte-Carlo E||x||^2 (1 x nt)
 
 % ----- export data macros to LaTeX ---------------------------------------
 w = mvst_texdata(fullfile(mvst_figdir(),'data','diss_mjls.tex'));
@@ -117,11 +94,11 @@ w.close();
 mjls_sample_fig(tg, normPaths(:,1:showp), modeSig(:,1), ...
     fullfile(mvst_figdir(),'diss_mjls_sample.pdf'), gc);
 
-% ----- figure 2: mean-square, exact + Monte-Carlo, vs frozen unstable ----
+% Compare the zero-input mean squares under switching and in mode 1.
 mjls_ms_fig(tg, Ems, Emc, Efr, ...
     fullfile(mvst_figdir(),'diss_mjls_ms.pdf'), gc);
 
-% ----- combined 2-up: sample paths (left) + mean square (right) ----------
+% ----- combined 2-up: sample paths (top) + mean square (bottom) ----------
 figc = figure('Color','w','Units','centimeters','Position',[2 2 14 15]);
 tlc = tiledlayout(figc,2,1,'TileSpacing','compact','Padding','compact');
 mjls_sample_ax(nexttile(tlc), tg, normPaths(:,1:showp), modeSig(:,1), gc);
@@ -160,7 +137,7 @@ end
 
 % ========================================================================
 function E = mjls_ms_curve(Acell, Pig, pi0, X0, tg, Cscale)
-%MJLS_MS_CURVE  Exact E|x(t)|^2 by integrating the coupled moments.
+%MJLS_MS_CURVE  Exact E||x(t)||^2 by integrating the coupled moments.
 if nargin < 6 || isempty(Cscale); Cscale = 0; end
 Mn = numel(Acell); n = size(Acell{1},1); nn = n*n;
 L = mjls_ms_operator(Acell, Pig, Cscale);
@@ -247,9 +224,7 @@ end
 
 % ========================================================================
 function mjls_ms_fig(tg, Ems, ~, Efr, fname, gc)
-%MJLS_MS_FIG  Exact mean-square E|x|^2 of the switched diffusion against the
-%  frozen unstable mode.  Linear axes; the Monte-Carlo average is not shown
-%  (it merely reproduces the exact mean square).
+%MJLS_MS_FIG  Plot the two mean squares obtained by moment propagation.
 fig = figure('Color','w','Units','centimeters','Position',[2 2 12 8]);
 mjls_ms_ax(axes(fig), tg, Ems, Efr, gc);
 mvst_savepdf(fig, fname);

@@ -70,6 +70,13 @@ routine uses the first nonempty field in the list `Fc`, `F`, `Dw` for
 L-infinity state feedback and in the list `Fz`, `Dw` for L1 output
 injection. The default is the zero matrix.
 
+For [dissipative state-feedback synthesis](docs/manual/09-dissipative-synthesis.md),
+pass a single mode to `mvst_dissyn_sos` or use `S.dissyn`.
+Check `res.feas` before using the gains. A failed trial gives no
+controller. The timer checks are numerical and use a finite grid.
+The fields `Bwc` and `Dwc` specify the same disturbance diffusion
+and must agree if both are supplied.
+
 ## Documentation
 
 The [user manual](docs/manual/index.md) contains worked examples. A PDF of
@@ -156,9 +163,10 @@ functions; `Contents.m` (`help` on the toolbox folder) lists all of them.
   of seconds), and SOSNOSDP's certification step may print benign
   `Matrix is close to singular or badly scaled` warnings near the feasibility boundary
   (the certificate is verified by explicit Gram-matrix residual and eigenvalue tests, so
-  the warning does not affect soundness). A SOSNOSDP optimum that stays uncertified (status
-  `uncertified_*`) is returned by the synthesis engines with `info.certified = false` and a
-  warning (`mvst:uncertified`); the classical backends treat such a solve as failed.
+  the warning does not affect soundness). If SOSNOSDP reports `uncertified_optimal`,
+  `mvst_pos_stabilize_sos` sets `info.certified = false` and issues
+  the warning `mvst:uncertified`. In `mvst_dissyn_sos`, a solver
+  status of `numerr = 2` causes the routine to reject the trial.
 
 The Lyapunov equations in `mvst_perf` and `mvst_kyp` use base MATLAB
 (`sylvester` or a Kronecker solve).
@@ -236,6 +244,8 @@ matlab -batch "mvst_setup('examples',true); run_all_tests"
 The runner discovers all `matlab.unittest` suites. A failed test gives a
 nonzero exit code. The summary lists skipped tests separately. Four
 comparisons require YALMIP. Two require reference data from the book.
+To check synthesis and single-mode imports after setup, use
+`runtests({'tdissynfailure','tsystem'})`.
 For the tests on resets and dwell-time conditions, use
 `runtests('tstabilityresets')` after setup.
 

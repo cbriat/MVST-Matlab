@@ -34,7 +34,7 @@
 %   mvst_dre_ct_poisson         - Backward LQ Riccati for GBM + Poissonian-jump systems.
 %   mvst_dre_ct_tv              - Backward time-varying differential I-GRE.
 %   mvst_igre_periodic_sd       - Periodic sampled-data control with a state reset.
-%   mvst_oc_dwell               - Causal minimum / range dwell-time optimal control of a single-cone linear impulsive system.
+%   mvst_oc_dwell               - Causal control and numerical cost bounds under minimum or range dwell-time.
 %   mvst_ric_ct                 - Continuous-time Riccati equation and minimizing gain.
 %   mvst_ric_ct_tv              - Time-varying continuous-time I-GRE residual and gain.
 %   mvst_solve_average          - Average cost for the specified initial mode distribution.
@@ -56,14 +56,14 @@
 %   mvst_hinfnorm               - H-infinity norm / (mean-square) L2-gain with a uniform result.
 %   mvst_isp_margin_ct          - Input-strict-passivity index of a (stochastic) LTI flow.
 %   mvst_kyp                    - Operator-domain Kalman-Yakubovich-Popov engine for matrix-valued dissipativity: the general KYP lemma.
-%   mvst_l2gain                 - Class-dispatched L2-gain (thin router over the exact backends).
+%   mvst_l2gain                 - L2-gain estimate with the method selected by system class.
 %   mvst_l2gain_ct              - Continuous-time L2-gain (H-infinity norm) by bisection.
 %   mvst_l2gain_ct_dwell        - Dwell-time-certified L2-gain bound, switched system.
 %   mvst_l2gain_ct_mjls         - Finite-horizon estimate of the coupled mean-square gain.
 %   mvst_l2gain_ct_poisson      - Finite-horizon gain estimate with Poisson jumps.
 %   mvst_l2gain_dt              - Discrete-time L2-gain (H-infinity norm) by exact bisection.
 %   mvst_l2gain_dt_mjls         - Coupled mean-square l2-gain of a discrete-time MJLS.
-%   mvst_l2gain_sd_hybrid       - Exact hybrid L2-gain, flow disturbance / sampled output.
+%   mvst_l2gain_sd_hybrid       - Hybrid L2-gain estimate for a sampled output.
 %   mvst_passivity              - Routed passivity analysis with indices (exact CT test by default).
 %   mvst_passivity_ct           - Passivity test of a square LTI system by a frequency sweep.
 %   mvst_qsr_supply             - Validate and unpack a quadratic (Q,S,R) supply contract.
@@ -77,7 +77,7 @@
 %   mvst_game_gamma_ct_dwell    - Certified achievable H-infinity level, switched.
 %   mvst_game_gamma_ct_mjls     - Coupled game estimate over a finite horizon.
 %   mvst_game_gamma_ct_poisson  - Finite-horizon estimate for Poisson games.
-%   mvst_game_gamma_sd_held     - Critical level of the held-input sampled-data game.
+%   mvst_game_gamma_sd_held     - Estimate the stabilizing level of the held-input game.
 %   mvst_game_mixed             - Infinite-horizon mixed H2/H-infinity design as a two-player nonzero-sum Nash game.
 %   mvst_game_nash              - Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system.
 %   mvst_game_sd_held           - Periodic HJI-GRE of the held-input sampled-data game.

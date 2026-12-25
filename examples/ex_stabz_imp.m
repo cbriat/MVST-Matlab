@@ -42,12 +42,14 @@ monoOpen = max(abs(eig(MJo*expm(Tbar*Mfo))));   % > 1 : unstable
 sys = struct('A0', A0, 'B0', B0, 'Ac', A1, 'Bc', B1, ...
              'J', cat(3, J0, J1), 'BJ', cat(3, BJ0, zeros(n,m)));
 res = mvst_stabz_sos(sys, struct('type','periodic','Tbar',Tbar,'deg',2));
+assert(res.feas,'No verified gain returned (%s).',res.status);
 Kfun = @(tau) res.Kfun(tau);                    % timer-dependent flow gain
 KJ   = res.KJ;                                   % scheduled-jump gain
 J0cl = J0 + BJ0*KJ;                              % closed-loop deterministic reset
 MJc  = mvst_liftsym(zeros(n), {J0cl, J1});       % closed-loop lifted jump
 Phic = flowtrans(A0, B0, A1, B1, Kfun, Tbar, n, nstep);
 monoClosed = max(abs(eig(MJc*Phic)));           % < 1 : stable
+assert(isfinite(monoClosed) && monoClosed < 1,'Check closed-loop stability.');
 
 % ------------------- sample paths (flow Euler + periodic stochastic jumps) ---
 T = 6*Tbar; dt = 2e-3; nreal = 16; x0 = [1; -1];

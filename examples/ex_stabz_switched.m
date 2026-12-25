@@ -8,8 +8,10 @@ function ex_stabz_switched()
 %  one-cycle switched lifted monodromy.
 %  Periodic switching of dwell-time Tsw.  Open loop (K=0): unstable modes.
 
-here = fileparts(mfilename('fullpath'));
-root = fullfile(here,'..');
+%  The continuous feedback plots use two intervals per cycle.
+%  For sampled feedback, compare sampling at each switch with one
+%  update per cycle at phases 0.50 and 0.99. The interval bound
+%  applies when every switch is sampled.
 % requires mvst_setup (library and solvers on the path)
 mvst_latexdefaults(); gc = mvst_gemcolors();
 figdir = mvst_figdir();
@@ -22,9 +24,15 @@ Tsw = 0.5;
 Mo = swmono({A1,A2}, {zeros(m,n),zeros(m,n)}, B, Ac, B1, Tsw, n);
 r1 = mvst_stabz_sos(struct('A0',A1,'B0',B,'Ac',Ac,'Bc',B1), struct('type','arbitrary'));
 r2 = mvst_stabz_sos(struct('A0',A2,'B0',B,'Ac',Ac,'Bc',B1), struct('type','arbitrary'));
+assert(r1.feas && r2.feas && all(isfinite([r1.slack r2.slack])), ...
+    'Check both continuous-time designs.');
 Mc_K1 = r1.Kfun(0);  Mc_K2 = r2.Kfun(0);
 Mc = swmono({A1,A2}, {Mc_K1,Mc_K2}, B, Ac, B1, Tsw, n);
 radOpen = Mo; radClosed = Mc;   % one-cycle monodromy radii
+
+assert(radOpen>1 && radClosed<1,'Check the continuous-feedback cycle.');
+assert(Tsw==.5,'The sampling comparison assumes 0.5 per mode.');
+r = stabz_held({A1,A2},B,Ac,B1,[Mc_K1;Mc_K2],[]);
 
 T = 8*Tsw; dt = 2e-3; nreal = 16; x0 = [1;-1];
 [t, Xo, ~ ] = sim_sw({A1,A2}, {zeros(m,n),zeros(m,n)}, B, Ac, B1, Tsw, x0, T, dt, nreal, 61);
@@ -38,7 +46,9 @@ mvst_stabtable(figdir, 'switched');   %% generated summary-table row
 
 w = mvst_texdata(fullfile(figdir,'data','ex_stabz_switched.tex'));
 w.num('StabzSwOpen', radOpen); w.num('StabzSwClosed', radClosed);
-w.mat('StabzSwKone', Mc_K1); w.mat('StabzSwKtwo', Mc_K2); w.num('StabzSwTsw', Tsw); w.close();
+w.mat('StabzSwKone', Mc_K1); w.mat('StabzSwKtwo', Mc_K2); w.num('StabzSwTsw', Tsw);
+w.num('StabzSwSync',r(1),6); w.num('StabzSwPhaseHalf',r(2),6);
+w.num('StabzSwPhaseLate',r(3),6); w.close();
 fprintf('Switched stabilization: open monodromy %.4f, closed %.4f\n', radOpen, radClosed);
 end
 

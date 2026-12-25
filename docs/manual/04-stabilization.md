@@ -2,9 +2,9 @@
 
 [Manual index](index.md) | Prev: [Stability](03-stability.md) | Next: [Optimal control](05-optimal-control.md)
 
-This chapter covers state-feedback stabilization: the exact Riccati routes of
-`mvst_stabilize` (method `S.stabilize`) and the sum-of-squares synthesis of
-`mvst_stabz_sos`. It corresponds to the companion monograph chapter
+This chapter covers the Riccati and LMI methods for state-feedback
+stabilization implemented in `mvst_stabilize` and `mvst_stabz_sos`.
+It corresponds to the companion monograph chapter
 **Stabilization**.
 
 The example in Section 4.3 illustrates how multiplicative noise in the
@@ -137,8 +137,8 @@ companion monograph.
 
 ## Exact synthesis: `S.stabilize`
 
-The method `S.stabilize` computes a state-feedback gain and tests
-the stability of the closed-loop system. Check `res.check.stable`.
+For the Riccati methods below, `S.stabilize` computes a state-feedback
+gain and tests the stability of the closed loop. Check `res.check.stable`.
 The method uses the following routines.
 
 - `ct`: a single stochastic algebraic Riccati (`mvst_care_ct`);
@@ -273,13 +273,34 @@ This proves exponential mean-square stability of the closed-loop system.
 
 ## SOS synthesis: `mvst_stabz_sos`
 
-For impulsive systems, the SOS program accounts for the specified
-scheduled and spontaneous jumps. `mvst_stabz_sos` searches (SOSTOOLS + SeDuMi) for a stabilizing gain by the
-bounded-real change of variables of the mathematical setting, covering every
-dwell-time type of the chapter (`'arbitrary'`, `'discrete'`, `'periodic'`,
-`'minimum'`, `'range'`). It returns `res.feas`, `res.slack`, `res.Kfun` (a
-function handle `@(tau) -> K(tau)`, the recovered $U(\tau)Y(\tau)^{-1}$), and
-`res.Kf` (the spontaneous-jump gain).
+For impulsive systems, `mvst_stabz_sos` uses the change of variables
+described above. The available dwell-time types are `'arbitrary'`,
+`'periodic'`, `'minimum'` and `'range'`. Use `'discrete'` for a
+discrete-time system. Use a finite nonnegative `alpha` and a factor
+`rho` in $(0,1]$. Check `res.feas` before using the gains.
+The single-mode discrete-time and impulsive designs in `mvst_stabilize`
+use this solver. In these cases `res.K` gives only the value of the flow
+or discrete-time gain at zero.
+
+Use `res.Kfun(tau)` during flows, `res.Kffun(tau)` at spontaneous
+jumps and `res.KJfun(tau)` at scheduled jumps. The argument `tau` is
+the time elapsed since the last scheduled jump or, before the first
+such jump, since the initial time. Evaluate each jump gain just before
+the jump. A scheduled jump resets the timer to zero. A spontaneous
+jump leaves it unchanged.
+
+For a range dwell-time, evaluate `res.KJfun` at the actual interval
+length in $[T_{\min},T_{\max}]$. For a periodic or minimum dwell-time,
+the scheduled gain is constant and is also given by `res.KJ`.
+For a minimum dwell-time, the flow and spontaneous jump gains remain
+constant after $T_{\min}$.
+
+When a jump gain can depend on the timer, the corresponding matrix
+`res.Kf` or `res.KJ` is empty. Use the gain function at each jump.
+For a constant design the matrix is available directly. An absent
+jump channel has an empty function and a zero matrix. Omitting the
+reset for periodic or range dwell-time specifies an identity reset
+with zero scheduled gain.
 
 The example below stabilizes an unstable continuous-time drift with a
 state-multiplicative Brownian channel under the arbitrary-dwell-time (constant
@@ -289,6 +310,7 @@ abscissa:
 ```matlab
 sysz = struct('A0',[0 1; 2 0.1], 'B0',[0;1], 'Ac', 0.3*eye(2));
 rz = mvst_stabz_sos(sysz, struct('type','arbitrary'));
+assert(rz.feas);
 K  = rz.Kfun(0);
 absOpen   = max(real(eig(mvst_liftsym([0 1;2 0.1], {0.3*eye(2)}))));
 absClosed = max(real(eig(mvst_liftsym([0 1;2 0.1]+[0;1]*K, {0.3*eye(2)}))));
@@ -305,8 +327,30 @@ closed-loop one is negative (mean-square stable), so the synthesized gain is
 certified. `mvst_liftsym` builds the reduced second-moment operator used for the
 check.
 
-This routine requires SOSTOOLS and an SDP backend; `S.stabilize` and the case
-study above need only base MATLAB.
+For a discrete-time Markov jump linear system, supply the transition
+matrix `P` with one row per source mode. The call `res = S.stabilize()`
+then solves coupled LMIs with one gain per observed mode. The entry
+`P(i,j)` is the probability of moving from mode `i` to mode `j`.
+The gain `res.K{i}` is applied before this transition. A prescribed
+second-moment factor can be set with `opts.dwell.rho` in the interval
+$(0,1]$. Its default value is one. On success, `res.P{i}` is the
+Lyapunov matrix of mode `i` and `res.check` gives the stability test
+for the coupled closed loop.
+
+These LMI methods require SOSTOOLS and a numerical solver. Check
+`res.feas` before using a gain. The field `res.solverInfo` gives
+the solver diagnostics. If a solver or verification check fails,
+`res.status` identifies the failed check and the gains are empty.
+Such a failure does not establish that the system cannot be stabilized.
+For timer-dependent designs the numerical checks use the Bernstein
+coefficients of the matrix polynomials on successive subintervals.
+The Riccati examples above require only base MATLAB.
+
+In `ex_stabz_sd_sos`, the gain printed to three decimal places
+stabilizes the system at the target period 0.800 and at the tested
+period 0.979. Rounding the estimated stability boundary to 0.980
+would give an unstable closed loop. Each test concerns a fixed
+period.
 
 ## Aperiodic sampled-data refresh gains
 
@@ -318,8 +362,12 @@ window `[Tmin, Tmax]`, as a matrix sum-of-squares program in the timer.
 `opts.mode` is `'scheduled'` (a period-dependent gain `K_J(theta)`), `'constant'`
 (a schedule-free gain), or `'slack'` (a constant gain with a period-dependent
 certificate, less conservative than `'constant'`); `opts.deg` is the certificate
-degree. The plant carries `A`, `Bu`, and optionally the Brownian channels `Ac`,
-`Bc`. It requires SOSTOOLS and an SDP backend.
+degree. For a deterministic plant, supply `A` and `Bu`.
+For $q$ Brownian motions, also supply `Ac` and `Bc` of respective
+sizes $n\times n\times q$ and $n\times m\times q$. The two matrices
+on page $l$ correspond to the same Brownian motion. For input diffusion
+alone, set `Ac = zeros(n,n,q)`. For state diffusion alone, set
+`Bc = zeros(n,m,q)`. The solver requires SOSTOOLS and an SDP backend.
 
 ```matlab
 plant = struct('A',[0 1;2 0.1],'Bu',[0;1],'Ac',0.2*eye(2),'Bc',0.1*[0;1]);
@@ -330,6 +378,8 @@ fprintf('feas=%d slack=%.4g\n',r.feas,r.slack);
 feas=1 slack=0.005661
 ```
 
-`res.feas` and `res.slack` are the feasibility flag and certificate slack,
-`res.KJfun` the gain as a function of the period, and `res.KJ` a representative
-value of it (see `help mvst_stabz_sd_range` for the exact convention).
+Use a finite nonnegative `alpha` and a factor `rho` in $(0,1]$.
+Check `res.feas` before using the gain. The solver checks the
+flow and jump inequalities numerically over the sampling interval using
+the Bernstein coefficients of the recovered matrix polynomials. Evaluate `res.KJfun` at the actual period.
+The matrix `res.KJ` is empty when the gain may vary with the period.

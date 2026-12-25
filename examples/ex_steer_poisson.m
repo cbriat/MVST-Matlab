@@ -18,10 +18,7 @@ X0 = [2 0.3; 0.3 1]; Xf = [0.8 0; 0 0.8];
 
 sys = struct('A',A,'B',B,'Cc',{{C1}},'Dc',{{D1}},'Jc',{{J1}}, ...
              'lam',lam,'Q',Q,'R',R);
-% The isotropic default guess M0=0 leaves the damped Newton stuck at the free
-% evolution (gap ~5): the jump-inflated covariance needs an aggressive control
-% whose multiplier sits in a basin separated from M0=0 by a Riccati-escape
-% barrier.  Seeding M0=I lands inside that basin and Newton converges.
+% Start the Newton iteration with the identity matrix as in the book.
 res = mvst_steer(sys, Xf, T, struct('class','poisson','X0',X0,'M0',eye(2)));
 M = res.M; it = res.iters; tg = res.t; Sig = res.Sigma;
 fprintf('Poisson steering: %d Newton iterations, terminal gap %.2e\n', it, res.res);
