@@ -2,84 +2,74 @@
 
 [Manual index](index.md) | Prev: [Dissipativity](07-dissipativity.md) | Next: [Dissipative synthesis](09-dissipative-synthesis.md)
 
-This chapter covers the state-feedback zero-sum `H_infinity` game and the numerical
-level returned by `mvst_game_gamma` (method `S.gamegamma`) and the SOS
-relaxation of `mvst_game_sos`. It corresponds to the book chapter **Differential
-Games** of the companion monograph. The section below states the game in full so
-the chapter is self-contained.
+We consider a state-feedback zero-sum $H_\infty$ game and compare
+the levels computed by `mvst_game_gamma` (method `S.gamegamma`)
+and the sum-of-squares program `mvst_game_sos`.
 
 ## Mathematical setting
 
-**The two-player system.** The state `x` is driven by a **minimizing** control
-`u` (mu channels) and a **maximizing** disturbance `w` (mw channels):
-
+**The two-player system.** The control $u$ has dimension $m_u$
+and the disturbance $w$ has dimension $m_w$. Consider
 $$
-\mathrm{d}x = (A x + B_u u + B_w w)\,\mathrm{d}t
-   + \sum_l (A_l x + B_l u)\,\mathrm{d}W_l .
+\mathrm{d}x=(Ax+B_u u+B_w w)\mathrm{d}t
++\sum_l(A_l x+B_l u+D_{w,l}w)\mathrm{d}W_l.
 $$
+The direct continuous-time call to `mvst_game_gamma` uses `A` or
+`A0`, `Bu`, `Bw`, `Q` and `Ru`. This case allows `Ac` and `Dwc`
+for the state and disturbance diffusions and requires zero control
+diffusion. The flow model of `mvst_game_sos` allows `Ac` and `Bc`
+for the state and control diffusions and assumes zero disturbance
+diffusion.
 
-The toolbox carries `A` (`A0`), the control input `Bu`, the disturbance input
-`Bw`, the state weight `Q`, and the control weight `Ru`.
-
-**The minimax payoff.** With `Q >= 0`, `Ru > 0`, and a disturbance penalty
-`gamma^2`, the players share the quadratic cost, linear in the joint second
-moment `X`,
-
+**The minimax payoff.** Take $Q\succeq0$, $R_u\succ0$ and $\gamma>0$.
+Let $X$ be the second moment of the column formed by $x,u,w$, with
+diagonal blocks $X_1,X_{22},X_{33}$. For finite expected energies
+and $z=\operatorname{col}(Q^{1/2}x,R_u^{1/2}u)$, the payoff is
 $$
-J(u,w) = \int_0^\infty \Big(\langle Q, X_1\rangle + \langle R_u, X_{22}\rangle
-    - \gamma^2 \langle I, X_{33}\rangle\Big)\,\mathrm{d}t
-   = \mathbb{E}\int_0^\infty \big(\lVert z\rVert^2 - \gamma^2 \lVert w\rVert^2\big)\,\mathrm{d}t ,
+\begin{aligned}
+J(u,w)&=\int_0^\infty\left(\langle Q,X_1\rangle
++\langle R_u,X_{22}\rangle-\gamma^2\langle I_{m_w},X_{33}\rangle\right)
+\mathrm{d}t\\
+&=\mathbb E\int_0^\infty
+\left(\lVert z\rVert^2-\gamma^2\lVert w\rVert^2\right)\mathrm{d}t.
+\end{aligned}
 $$
-
-where `z = [Q^{1/2} x;  R_u^{1/2} u]` is the performance output and
-`X_{22}, X_{33}` are the control and disturbance second-moment blocks. The
-minimizer picks `u` to reduce `J`, the maximizer picks `w` to increase it. The
-negative sign on the `w`-block encodes the opposing objective. The game value is
-the saddle
-
+The control minimizes this payoff and the disturbance maximizes it.
+If an admissible feedback saddle exists, the value satisfies
 $$
-J^{\circ} = \min_{u} \max_{w}  J(u,w) .
-$$
-
-**Isaacs condition.** The value is well defined (min-max equals max-min, a
-saddle point exists) when **Isaacs' condition** holds: the bottom-right Isaacs
-block of the augmented weight,
-
-$$
-\mathcal{G} = \begin{bmatrix} R_u & 0 \\ 0 & -\gamma^2 I \end{bmatrix}
-\qquad (\mathcal{G}_{uu} = R_u \succ 0,  \mathcal{G}_{ww} = -\gamma^2 I \prec 0),
+J^\circ=\min_u\max_w J(u,w)=\max_w\min_u J(u,w).
 $$
 
-has the saddle inertia that lets the order of min and max be exchanged.
-`G` is **indefinite** (positive on the control block, negative on the
-disturbance block); this indefiniteness is what separates the game from ordinary
-optimal control.
-
-**The game generalized Riccati equation (game GRE).** The saddle is
-characterized by a stabilizing Hermitian solution `P >= 0` of the indefinite
-(Hamilton-Jacobi-Isaacs) Riccati equation
-
+**Isaacs condition.** In the deterministic case the control and
+disturbance block of the Hamiltonian is
 $$
-\operatorname{He}(A^{*}P) + Q
-   - P B_u R_u^{-1} B_u^{*} P
-   + \tfrac{1}{\gamma^2}  P B_w B_w^{*} P = 0 ,
+\mathcal G=\begin{bmatrix} R_u&0\\0&-\gamma^2 I_{m_w}\end{bmatrix}.
 $$
-
-whose defining feature is the `+ (1/gamma^2)` disturbance term (opposite in sign
-to the control term). The saddle policies are the two central gains
-
+The diagonal blocks give strict convexity in $u$ and strict
+concavity in $w$, so the pointwise optimizations commute.
+These signs alone do not ensure a finite infinite-horizon value
+or admissible saddle policies. With diffusion, the quadratic
+coefficient for a value matrix $P$ also contains
 $$
-K_u = -R_u^{-1} B_u^{*} P \quad (\text{optimal control}),
-\qquad
-K_w = \tfrac{1}{\gamma^2} B_w^{*} P \quad (\text{worst-case disturbance}).
+\sum_l \begin{bmatrix}B_l&D_{w,l}\end{bmatrix}^*P\begin{bmatrix}B_l&D_{w,l}\end{bmatrix}.
 $$
 
-For the deterministic continuous-time game, assume that $(A,B_u)$ is
-stabilizable, $(Q^{1/2},A)$ is detectable, $Q\geq0$ and $R_u>0$.
-The infimum of the achievable attenuation levels is denoted by
-$\gamma^\star$. For $\gamma>\gamma^\star$, the stabilizing solution
-of the game Riccati equation yields a state-feedback gain. The solver
-tests successive values of $\gamma$ by bisection.
+**Game Riccati equation.** For the deterministic continuous-time
+system assume that $(A,B_u)$ is stabilizable and $(Q^{1/2},A)$
+is detectable. Let $\gamma^\star$ denote the infimum of achievable
+attenuation levels with stabilizing state feedback. For
+$\gamma>\gamma^\star$ the stabilizing solution $P\succeq0$ of
+$$
+A^*P+PA+Q-PB_uR_u^{-1}B_u^*P
++\frac{1}{\gamma^2}PB_wB_w^*P=0
+$$
+gives the control gain and the maximizing gain in the Hamiltonian,
+$$
+K_u=-R_u^{-1}B_u^*P,\qquad K_w=\frac{1}{\gamma^2}B_w^*P.
+$$
+The positive sign of the disturbance term follows from maximization.
+The disturbance policy must be admissible for the game under
+consideration before one can assert that it attains the value.
 
 ## The bounded-real interpretation, in the toolbox
 
@@ -88,9 +78,9 @@ A failed numerical test alone does not establish infeasibility.
 
 ## Critical level: `S.gamegamma`
 
-`S.gamegamma` computes `gamma*` by gamma-bisection over the game Riccati of the
-resolved class. Supply the state weight `Q`, control weight `R`, control input
-`B`, and disturbance input `Bw` through the factory:
+The method `S.gamegamma` estimates the attenuation level using the
+routine for the system class. For `mvst.System.ct`, pass the control
+matrix as the second argument and supply `Q`, `R` and `Bw` as follows.
 
 ```matlab
 S = mvst.System.ct([0 1;-1 -0.5], [0;1], 'Q', eye(2), 'R', 1, 'Bw', [1;0]);
@@ -101,13 +91,19 @@ fprintf('gamma* = %.6f  method=%s\n', r.gammastar, r.method);
 gamma* = 1.293272  method=ct
 ```
 
-For constant continuous-time data, `res.P` solves the algebraic
+For constant continuous-time data, `res.P` satisfies the algebraic
 game Riccati equation at `res.gammastar` to numerical tolerance.
-The fields `equationError` and `thetaMin` of `res.info` give the
-relative equation error and the smallest eigenvalue of the disturbance
-block. The fields `controlAbscissa` and `saddleAbscissa` must both be
-negative. The upper endpoint is a numerically accepted level. A
-rejected trial at `res.info.lo` need not be infeasible.
+The field `res.info.equationError` gives the relative equation error.
+The field `res.info.thetaMin` is the smallest eigenvalue of the
+**negative** of the disturbance block,
+$$
+\Theta=\gamma^2 I_{m_w}-\sum_l D_{w,l}^*P D_{w,l}.
+$$
+The two lifted spectral abscissae `controlAbscissa` and
+`saddleAbscissa` in `res.info` must be negative.
+The upper level is accepted numerically. The lower level
+`res.info.lo` may be zero or a rejected trial.
+Numerical rejection alone does not imply infeasibility.
 
 For a function handle `A`, the calculation concerns the finite horizon
 `Tlong`. The coupled Markov jump and Poisson shooting methods also use
@@ -119,18 +115,23 @@ the pre-sample value matrix `res.P` and the gain `res.info.Ku`.
 
 ## SOS relaxation: `mvst_game_sos`
 
-`mvst_game_sos(sys, game, dwell, mode)` returns the critical level and central
-gains over every dwell-time type of the chapter.
+The call `mvst_game_sos(sys, game, dwell, mode)` uses
+`mode = 'gamma'` for bisection and `mode = 'feas'` for a test at
+`game.gamma`. Check `res.feas`, `res.slack` and
+`res.info.solverinfo` before using the gains.
 
-**Caveat.** The book's game Riccati inequality is not jointly convex in
-the dual variable (the Isaacs block `G` is indefinite, so the generalized Schur
-complement is rational in `P` and paired with the saddle-inertia condition), so
-it cannot be handed to an SDP solver as stated. This routine instead solves the
-sufficient convex relaxation from the classical bounded-real change of
-variables. For the separated continuous-time LTI game (zero cross term) the
-relaxation is **exact** and reproduces the true `gamma*`; for the
-timer-dependent / dwell-time certificates it returns a certified **upper bound**
-for the chosen certificate degree.
+The game Riccati inequality need not be convex in $P$.
+For the deterministic continuous-time problem above, the
+bounded-real inequality with $Y=P^{-1}$ and $W=K_uY$ gives
+a convex state-feedback synthesis problem at fixed level.
+For unrestricted positive definite storage the infimum of the
+strict bounded-real levels gives the optimal attenuation.
+In the numerical program the bounds on $Y$, the slack tolerance
+and the bisection interval affect the estimate. Restricting the
+timer dependence to polynomials of prescribed degree gives a
+sufficient test. The expression returned for `res.Kw` on flows
+is $\gamma^{-2}B_w^*Y^{-1}$. A feasible inequality alone does
+not prove that this feedback attains the game value.
 
 The example below solves the same system by the arbitrary-dwell-time SOS program and
 compares the result with the algebraic calculation.
@@ -143,13 +144,21 @@ ex = mvst_game_gamma(struct('A',Ag,'Bu',Bu,'Bw',Bw,'Q',Q,'Ru',Ru));
 fprintf('SOS gamma=%.6f  Riccati gamma*=%.6f\n', rg.gamma, ex.gammastar);
 ```
 ```
-SOS gamma=1.293300  Riccati gamma*=1.293272
+SOS gamma=1.293271  Riccati gamma*=1.293272
 ```
 
-The SOS value (1.293300) and the Riccati value (1.293272) differ by about 0.000028. The `dwell` struct extends to `'discrete'`,
-`'periodic'`, `'minimum'`, and `'range'`, and the system may carry
-state-multiplicative and Poisson jump data. This routine requires SOSTOOLS and
-an SDP backend. For the example above, `S.gamegamma` needs only base MATLAB.
+The estimates agree to five decimal places. The other values of
+`dwell.type` are `'discrete'`, `'periodic'`, `'minimum'` and `'range'`.
+Pair the diffusion channels in `Ac` and `Bc`. For pure control
+diffusion one may omit `Ac`. Use `Jf` and `lamf` for Poisson resets.
+In discrete time `res.Kw` is empty. For a controlled scheduled reset evaluate
+`res.KJfun(tau)` at the elapsed time. For a controlled Poisson reset of positive rate use
+`res.Kffun(tau)`. The corresponding matrix fields `res.KJ` and
+`res.Kf` are empty when the gains depend on the timer. In the
+minimum dwell-time case the timer stops at `dwell.Tbar`.
+The SOS program requires SOSTOOLS and
+a compatible solver. For the example above, `S.gamegamma` needs
+only base MATLAB.
 
 ## Worked case study: the critical level and the bounded-real crossover
 
@@ -176,29 +185,35 @@ for g = [0.9 1.1]*ex.gammastar
 end
 ```
 ```
-Riccati gamma* = 1.336044   SOS gamma = 1.336055   |diff| = 1.05e-05
+Riccati gamma* = 1.336044   SOS gamma = 1.336044   |diff| = 2.68e-08
 Ku = [-10.545 -8.2404]
 Kw = [9.2393 5.9075]
   gamma=1.2024 (=0.90*gamma*)  feas=0
   gamma=1.4696 (=1.10*gamma*)  feas=1
 ```
 
-The Riccati and SOS calculations give 1.336044 and 1.336055,
-respectively. The two gains are evaluated at the Riccati value.
-The SOS program gives a certificate at 1.4696 and none at 1.2024.
+Both estimates round to 1.336044. The two gains are evaluated
+at the unrounded Riccati value.
+The SOS program accepts the larger trial and rejects the smaller
+one. The displayed trial levels are rounded to four decimal places.
 
 ## Further game engines
 
-These engines are called directly as `mvst_*` functions; the object method
-`S.gamegamma` covers the critical level only.
+Call the following routines directly. The method `S.gamegamma`
+selects the attenuation calculation for the system class.
 
 ### `mvst_game_average`: ergodic zero-sum value
 
-`res = mvst_game_average(sys, opts)` returns the long-run average value `rho` of
-the zero-sum game under a persistent forcing `sys.W` (a constant covariance, or
-a handle `@(t)` with period `sys.Tp`), at a level `sys.gamma` above the critical
-level. The homogeneous part is the H-infinity game dual; the value is linear in
-the forcing.
+The call `res = mvst_game_average(sys, opts)` estimates the average
+payoff for the constant deterministic game with additive forcing
+in the second-moment equation. Choose `sys.gamma` above the critical
+level. The routine integrates the homogeneous Riccati equation
+over `opts.Tlong` (default 40) to approximate $P_\infty$.
+For a constant covariance rate `sys.W` the estimate is
+$\langle P_\infty,W\rangle$. For a periodic rate, specify a function
+handle `sys.W` and its period `sys.Tp`. The routine averages this
+pairing by trapezoidal quadrature. A jump increment `sys.Wk` once
+per period adds $\langle P_\infty,W_k\rangle/T_p$.
 
 ```matlab
 sys = struct('A',[-1 0.5;0 -2],'Bu',[1;0.5],'Bw',[0.3;0.6],'Q',eye(2),'Ru',1);
@@ -210,15 +225,20 @@ fprintf('gammastar=%.4f rho=%.4f error=%.1e\n',g.gammastar,r.rho,r.residual);
 gammastar=0.3839 rho=0.7496 error=3.7e-10
 ```
 
-`res.Pinf` is the homogeneous game dual and `res.Ku`, `res.Kw` the saddle gains.
+The fields `res.Pinf`, `res.Ku` and `res.Kw` give the approximate
+value matrix and the two Riccati gains. Check the equation error
+`res.residual` and the closed-loop stability before interpreting the result.
 
 ### `mvst_game_mixed`: mixed H2 / H-infinity design
 
-`res = mvst_game_mixed(sys, opts)` solves the mixed design as a two-player
-nonzero-sum Nash game: the designer carries the H2 control cost, the fictitious
-disturbance carries the bounded-real cost at level `sys.gamma` (required). The
-two coupled Riccati legs are solved by a Gauss-Seidel iteration. As `gamma`
-grows, the solution tends to the pure H2 solution and `Kw` to zero.
+The call `res = mvst_game_mixed(sys, opts)` applies a Gauss-Seidel
+iteration to a nonzero-sum game. At fixed disturbance feedback,
+the designer minimizes the quadratic cost with weights `Q`, `Su`
+and `Ru`. At fixed control feedback, the disturbance maximizes
+the integral of $x^*Qx-\gamma^2 w^*w$. Specify `sys.gamma`.
+For bounded disturbance value matrices the disturbance gain
+tends to zero as $\gamma$ increases without bound. The limiting
+control equation is then the pure $H_2$ equation.
 
 ```matlab
 sys = struct('A',[-1 0.5;0 -2],'Bu',[1;0.5],'Bw',[0.3;0.6],'Q',eye(2),'Ru',1,'Su',zeros(2,1));
@@ -230,15 +250,19 @@ fprintf('iters=%d residual=%.1e h2cost=%.4f\n',r.iters,r.residual,r.h2cost);
 iters=8 residual=6.0e-11 h2cost=0.7082
 ```
 
-The gains are `res.Ku = [-0.4606 -0.2072]` and `res.Kw = [0.1978 0.2655]`. Below
-the critical level the iteration does not converge.
+The gains are `res.Ku = [-0.4606 -0.2072]` and
+`res.Kw = [0.1978 0.2655]`. Check `res.residual` and `res.iters`.
+Reaching `opts.maxit` can leave `res.feasible` true without
+convergence. A failed iteration does not determine the critical level.
 
 ### `mvst_game_nash`: N-player Nash equilibrium
 
-`res = mvst_game_nash(sys, opts)` solves the coupled generalized Riccati system
-of an N-player game by a Gauss-Seidel sweep. `sys.Bu`, `sys.Q` are 1-by-N cells
-and `sys.R{i}{j}` is player `i`'s weight on control `j`. A two-player zero-sum
-instance reproduces the H-infinity saddle.
+The call `res = mvst_game_nash(sys, opts)` applies Gauss-Seidel
+iteration to the coupled Riccati equations. Use one cell per player
+in `sys.Bu` and `sys.Q` and a cell of cells for `sys.R`.
+The entry `sys.R{i}{j}` weights the control of player `j` in
+the cost of player `i`. In the two-player zero-sum example below,
+a Nash equilibrium is a saddle point.
 
 ```matlab
 sys = struct('A',[-1 0.5;0 -2],'Bu',{{[1;0.5],[0.3;0.6]}},'Q',{{eye(2),-eye(2)}},'R',{{{1,-4},{-1,4}}});
@@ -249,8 +273,10 @@ fprintf('iters=%d residual=%.1e cost=%s\n',r.iters,r.residual,mat2str(r.cost,4))
 iters=3 residual=4.8e-14 cost=[0.665 -0.665]
 ```
 
-`res.K{i}` and `res.P{i}` are the equilibrium gains and duals; the zero-sum
-costs are opposite, as expected.
+The entries `res.K{i}` and `res.P{i}` are the final gains and
+value matrices. Check `res.iters`, `res.residual`, stability and
+the best-response conditions before claiming an equilibrium.
+The two costs in this example have opposite signs.
 
 ### `mvst_game_sd_held` and `mvst_game_gamma_sd_held`: held-input sampled-data game
 
@@ -297,12 +323,14 @@ increase `Nmax` and compare the estimates.
 
 ### Games with Poissonian jumps
 
-Supply the reset matrices and rates in `Jc` and `lam`. The optional
-cells `BuJc`, `BwJc` and `Rdc` give the jump control and disturbance
-matrices and the control weights. For each active reset,
-`mvst_game_dre_ct_poisson` checks the strict signs of both diagonal
-blocks at the integration nodes. It raises an error if a check fails or
-the integration stops early.
+For the direct Poisson routines, pass the reset matrices and rates
+as `Jc` and `lam`. The optional cells `BuJc`, `BwJc` and `Rdc`
+give the jump control and disturbance matrices and control weights.
+For each active reset, `mvst_game_dre_ct_poisson` checks both
+diagonal block signs at the integration nodes. It raises an error
+if a check fails or integration stops early. The Poisson branch of
+`mvst_game_gamma` uses `Jf` and `lamf` and passes the state
+diffusion channels without jump control or jump disturbance data.
 
 With zero terminal weight, `mvst_game_gamma_ct_poisson` searches over
 the prescribed horizon. It rejects trials if the matrix norm reaches

@@ -1,20 +1,9 @@
 # Unified model convention
 
-The companion code historically carried two incompatible system-struct
-conventions:
-
-* the **thin** convention (`mvst_mode` / `mvst_system`) consumed by the
-  Riccati / optimal-control / game / steering layer, with quadratic-cost data
-  and Brownian + Markov-jump dynamics only;
-* the **rich** convention consumed by the SOS layer (`mvst_stab_sos`,
-  `mvst_stab_sos_modes`, `mvst_stabz_sos`, `mvst_diss_sos`,
-  `mvst_diss_sos_modes`), covering CT / DT / Brownian / Levy / Poisson /
-  switched / sampled-data / impulsive / MJLS in one call.
-
-The two now share ONE convention. The thin structs are extended with the
-optional jump/reset fields of the rich naming, and two helpers translate
-between them. The only genuine naming difference is the drift/input pair:
-the thin structs call them `A`, `B`; the rich structs call them `A0`, `B0`.
+MVST accepts two representations of a system. The optimal control routines
+use the fields `A` and `B` for the drift and control matrices. The SOS routines
+usually use `A0` and `B0`. The jump, disturbance and output fields depend on
+the problem. Check the help for the selected routine before converting a model.
 
 ## Field mapping table
 
@@ -51,7 +40,7 @@ Multi-mode rich structs stack the per-mode data along the last dimension:
 
 ## Helper functions
 
-### `mvst_torich(sys)` — thin (+extensions) -> rich
+### `mvst_torich(sys)`  thin (+extensions) -> rich
 
 Idempotent and permissive. A struct that already carries `.A0` is returned
 unchanged, so the SOS entry points call it unconditionally.
@@ -66,7 +55,7 @@ unchanged, so the SOS entry points call it unconditionally.
 
 Cost data has no SOS counterpart and is dropped.
 
-### `mvst_tothin(rich, 'Q',Q, 'R',R, ...)` — rich -> thin
+### `mvst_tothin(rich, 'Q',Q, 'R',R, ...)`  rich -> thin
 
 Inverse of `mvst_torich` on the shared fields. `A0 -> A`, `B0 -> B`, and the
 noise / jump / reset fields are forwarded to `mvst_mode`. Cost data is

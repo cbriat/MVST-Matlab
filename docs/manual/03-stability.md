@@ -2,16 +2,10 @@
 
 [Manual index](index.md) | Prev: [Systems](02-systems.md) | Next: [Stabilization](04-stabilization.md)
 
-This chapter covers mean-square stability analysis: the exact spectral tests of
-`mvst_stability` (method `S.stability`) and the dwell-time sum-of-squares tests
-of `mvst_stab_sos`. It corresponds to the companion monograph chapter
-**Stability**.
-
-It opens with the mathematical setting (what mean-square stability means, why a
-spectrum decides it, how dwell-time notions and monodromy operators work, and
-the margin conventions the toolbox reports), documents the exact and SOS
-engines, and closes with an end-to-end stability-versus-dwell-time case study whose
-critical dwell-time is confirmed against a closed-form value.
+We use `S.stability` to test mean-square stability by computing
+eigenvalues and `mvst_stab_sos` to obtain Lyapunov certificates under
+dwell-time constraints. In the first example with periodic resets
+we compare the computed critical dwell-time with its exact value.
 
 ## Mathematical setting
 
@@ -31,7 +25,7 @@ per-jump contraction $\rho\in(0,1)$ the definition is the hybrid bound
 $$\|X(t)\|\le\beta e^{-\alpha(t-s)} \rho^{ \kappa(t,s)} \|X(s)\|,\qquad t\ge s\ge t_0,$$
 
 with $\beta\ge1$, $\kappa(t,s)$ the number of jumps in $(s,t]$, and
-$\|X\|=\operatorname{tr}X$. Two degenerate cases specialize it: persistent
+$\|X\|=\operatorname{tr}X$. Here we use the trace norm on positive semidefinite matrices. Persistent
 flowing ($\rho=1$) gives $\|X(t)\|\le\beta e^{-\alpha(t-s)}\|X(s)\|$, and
 persistent jumping ($\alpha=0$) gives
 $\|X(t)\|\le\beta\rho^{\kappa(t,s)}\|X(s)\|$.
@@ -41,12 +35,17 @@ exponential stability of the vector system. For the pure continuous-time
 diffusion $\mathrm{d}x=A_0x\,\mathrm{d}t+\sum_l A_l x\,\mathrm{d}W_l$ it is
 equivalent to the existence of $P\succ0$ with
 
-$$A_0^{*}P+PA_0+\sum_{l=1}^{q}A_l^{*}P A_l\prec0,$$
+$$A_0^{*}P+PA_0+\sum_{l=1}^{q}A_l^{*}P A_l\prec0.$$
 
-and for the discrete recursion $x(k{+}1)=\sum_i\nu_i A_i x(k)$ (the $\nu_i$ the
-i.i.d. unit-variance scalars of [Systems](02-systems.md)) to
-$\sum_i A_i^{*}P A_i-P\prec0$. These are the Lyapunov identities the spectral
-tests below decide exactly.
+For the discrete recursion
+
+$$x(k+1)=\sum_i\nu_i(k) A_i x(k),$$
+
+assume that the scalars are independent across channels and times,
+independent of the initial state, centered and of unit variance.
+The corresponding Lyapunov inequality is
+
+$$\sum_i A_i^{*}P A_i-P\prec0,\qquad P\succ0.$$
 
 ### The lift, and why a spectrum decides stability
 
@@ -57,29 +56,29 @@ $\operatorname{vec}(A X B^{\top})=(B\otimes A)\operatorname{vec}(X)$ turns the
 operators $\mathcal{F}(X)=A_0X+XA_0^{\top}+\sum_l A_l X A_l^{\top}$ and
 $\mathcal{J}(X)=\sum_l J_l X J_l^{\top}$ into the $n^{2}\times n^{2}$ matrices
 
-$$M_{\mathcal{F}}=I\otimes A_0+A_0\otimes I+\sum_{l}A_l\otimes A_l,\qquad M_{\mathcal{J}}=\sum_{l}J_l\otimes J_l,$$
+$$M_{\mathcal{F}}=I_n\otimes A_0+A_0\otimes I_n+\sum_{l}A_l\otimes A_l,\qquad M_{\mathcal{J}}=\sum_{l}J_l\otimes J_l,$$
 
 with **no conjugation** (the general Hermitian form carries $\overline{A_0}$,
-$\overline{A_l}$, $\overline{J_l}$, which coincide with these on real data). This
-is exact for real data. Because the eigenmatrices are symmetric, one restricts to
-the real subspace through an isometry $U$ (the scaled half-vectorization of
+$\overline{A_l}$, $\overline{J_l}$, which coincide with these on real data). The operators preserve the subspace of real symmetric
+matrices. We represent their restrictions using an isometry $U$ (the scaled half-vectorization of
 `mvst_svecbasis`, dimension $n(n+1)/2$), giving the **reduced** real
 representations
 
 $$\widetilde M_{\mathcal{F}}=U^{\top}M_{\mathcal{F}}U,\qquad \widetilde M_{\mathcal{J}}=U^{\top}M_{\mathcal{J}}U.$$
 
-This is exactly what `mvst_liftsym` builds. The restriction is exact, so the
-operator spectrum equals the ordinary matrix spectrum of the reduced matrix, and
-stability reduces to a spectral condition:
+This is exactly what `mvst_liftsym` builds. Its eigenvalues give the spectrum on
+the symmetric subspace. This suffices for real second moments.
+For Markov jump systems we use the coupled operator on all modes.
+For a periodic schedule we use the transition over a full period.
 
-- **Continuous-flow classes** (`ct`, `mjls`, `poisson`, `levy`): the solution of
+- **Continuous-flow classes** (`ct`, `mjls`, `poisson`, `levy`): the coordinate vector of the solution of
   $\dot X=\mathcal{F}(X)$ is $e^{\widetilde M_{\mathcal{F}}t}\operatorname{svec}(X_0)$,
   so it decays iff the **spectral abscissa** is negative,
 
 $$\mu(\mathcal{F})=\max\{\operatorname{Re}\lambda:\lambda\in\lambda(\widetilde M_{\mathcal{F}})\}<0.$$
 
 - **Discrete / monodromy classes** (`dt`, `dtmjls`, `sampled`, `impulsive`,
-  `switched`): the solution of $X(k{+}1)=\mathcal{J}(X(k))$ is
+  `switched`): the coordinate vector of the solution of $X(k{+}1)=\mathcal{J}(X(k))$ is
   $\widetilde M_{\mathcal{J}}^{ k}\operatorname{svec}(X_0)$, so it decays iff the
   **spectral radius** is below one, equivalently the log spectral radius is
   negative,
@@ -119,40 +118,43 @@ $\Delta_k=t_{k+1}-t_k$:
 - **Minimum**, $\Delta_k\ge\bar T$: jumps never closer than $\bar T$.
 - **Range**, $\Delta_k\in[T_{\min},T_{\max}]$.
 
-(The chapter also treats maximum $\Delta_k\le\bar T$, average
-$\kappa(t,s)\le N_0+(t-s)/\tau^{*}$, and persistent dwell-time; the SOS engine
-covers the first four.)
+The four cases above are available in `mvst_stab_sos`.
+A maximum dwell-time imposes $\Delta_k\le\bar T$ and an average
+dwell-time imposes $\kappa(t,s)\le N_0+(t-s)/\tau^*$.
+These two constraints require separate tests.
 
 ### Margin conventions
 
-All margins the toolbox reports are **second-moment (mean-square) rates**,
-because the analysis runs on the lifted second-moment operator. For the scalar
-diffusion $\dot x=ax$ the covariance obeys $\dot X=2aX$: the second moment decays
-at rate $2a$, twice the deterministic state exponent $a$. So a reported margin is
-twice the corresponding first-moment exponent; halve it to recover the
-deterministic rate. A **negative** margin always means mean-square stable:
+The margin returned by `mvst_stability` concerns the second moment.
+For the scalar diffusion
+
+$$\mathrm{d}x=ax\mathrm{d}t+b x\mathrm{d}W,$$
+
+the mean has exponent $a$ and the second moment has exponent $2a+b^2$.
+Hence, halving the latter gives the mean exponent only when $b=0$.
+A negative margin gives mean-square exponential stability.
 
 - continuous-flow classes: margin $=\mu(\mathcal{F})$, the spectral abscissa;
 - discrete / monodromy classes: margin $=\log\varrho$, the log spectral radius.
 
-The `res.kind` field names the criterion used.
+The `res.kind` field names the criterion used. A log radius is measured
+per step or per cycle. Divide it by the cycle duration to obtain
+the exponent per unit time. The decision tests `res.margin < opts.tol`
+with default threshold zero. On a grid `res.spectrum` is empty.
 
 ### Timer-dependent certificates
 
-For dwell-time (not just periodic) regimes, stability is certified by a
-**timer-dependent** Lyapunov matrix $P(\tau)$, $\tau=t-t_k$, satisfying a
-differential LMI (DLMI). The representative periodic condition is
+For a fixed period $T_p$ and constant data, exponential stability
+is equivalent to the existence of a continuously differentiable
+positive definite Lyapunov matrix $P(\tau)$ on $[0,T_p]$ and
+constants $\alpha_3,\alpha_4>0$ satisfying
 
-$$\dot P(\tau)+\mathcal{F}^{*}(\tau,P(\tau))\preceq-\alpha_3 I \text{ on } (0,T_p),\qquad \mathcal{J}^{*}(P(0))-P(T_p)\preceq-\alpha_4 I,$$
+$$\dot P(\tau)+\mathcal{F}^{*}(\tau,P(\tau))\preceq-\alpha_3 I_n \text{ on } (0,T_p),\qquad \mathcal{J}^{*}(P(0))-P(T_p)\preceq-\alpha_4 I_n.$$
 
-which is necessary and sufficient for exponential stability. The DLMI is made
-finite by seeking $P(\tau)=\sum_{i=0}^{d}P_i\tau^{i}$ and enforcing the
-inequalities as **matrix sum-of-squares** conditions in $\tau$, localized to the
-interval by a multiplier $\tau(\bar T-\tau)\ge0$. This is what `mvst_stab_sos`
-solves; the `.deg` option sets the polynomial degree $d$.
-
-For deeper theory (Perron-Frobenius structure, looped functionals, the
-delay case) see the companion monograph.
+For a numerical test we restrict $P$ to polynomials of degree at most
+`dwell.deg`. With $\theta=\tau/T_p$ the multiplier
+$\theta(1-\theta)$ restricts the matrix sum-of-squares conditions
+to the unit interval. Feasibility at a given degree is sufficient.
 
 ## Exact analysis: `S.stability`
 
@@ -180,8 +182,9 @@ fprintf('stable=%d  margin=%.6f  kind=%s\n', r.stable, r.margin, r.kind);
 stable=1  margin=-0.977500  kind=ct:spectral-abscissa
 ```
 
-The margin $-0.9775$ is the second-moment rate; the deterministic state exponent
-is about $-0.49$.
+The deterministic drift has spectral abscissa $-0.5$.
+The diffusion adds $0.15^2$ to the second-moment exponent $-1$,
+which gives $-0.9775$.
 
 ### Switched system on a dwell-time grid
 
@@ -224,14 +227,14 @@ the dwell-time to trace the stability curve, locates the critical dwell-time
 where the monodromy radius crosses one, and confirms it against a closed-form
 prediction.
 
-Take an **unstable** oscillatory flow damped only by a **contractive periodic
+Take an **unstable** flow damped only by a **contractive periodic
 reset**:
 
 $$A=\begin{bmatrix}0&1\\2&0.1\end{bmatrix}\quad(\text{unstable}),\qquad J=0.4 I_2\quad(\text{contractive}).$$
 
 Over one dwell-time interval of length $T$ the second-moment monodromy grows through
 the flow (lifted abscissa $a=\mu(\mathcal{F})>0$) and contracts through the reset
-(lifted radius $\rho=\varrho(\mathcal{J})<1$), so its radius is roughly
+(lifted radius $\rho=\varrho(\mathcal{J})<1$), and the lifted reset is a scalar multiple of the identity. Hence the radius is exactly
 $\rho e^{aT}$ and the log radius crosses zero at the critical dwell-time
 $T^{*}=\log(1/\rho)/a$: stable for $T<T^{*}$, unstable for $T>T^{*}$.
 
@@ -276,18 +279,21 @@ end
   T=1.0000  logradius=+1.0976  stable=0
 ```
 
-Interpretation: frequent resets (small $T$) keep the second moment contracting
-despite the unstable flow, but once the dwell-time exceeds $T^{*}\approx0.625$ the
-flow growth over one interval outpaces the fixed per-jump contraction and the
-mean square diverges. This is the mechanism behind every dwell-time theorem:
-stability is a race between continuous growth and discrete contraction, decided
-by the monodromy radius.
+The unstable mode grows for $T>T^*$ and decays for $T<T^*$.
+At equality its magnitude is preserved from one sample to the next.
 
-The same call structure handles a **sample-and-hold reset** that damps only the
-velocity, $J=\operatorname{diag}(1,0.3)$ on a neutrally stable oscillator
-$A=\begin{bmatrix}0&1\\-1&0\end{bmatrix}$. Sweeping the sampling period gives a non-monotone margin that
-is stable across the whole grid, best near $T\approx0.87$ and degrading at both
-short and long periods:
+Now consider an oscillator with a periodic velocity reset,
+
+$$
+A=\begin{bmatrix}0&1\\-1&0\end{bmatrix},
+\qquad J=\operatorname{diag}(1,0.3).
+$$
+
+The state transition has determinant $0.3$ and trace $1.3\cos T$.
+For $|1.3\cos T|\le 2\sqrt{0.3}$ both eigenvalues have modulus
+$\sqrt{0.3}$, giving the minimum second-moment margin $\log(0.3)$.
+All five periods below yield stability. At $T=\pi$ the position
+changes sign without decreasing in magnitude.
 
 ```matlab
 Ss = mvst.System.impulsive([0 1;-1 0], zeros(2,0), [1 0;0 0.3]);
@@ -327,15 +333,14 @@ fprintf('feas=%d  slack=%.3e\n', res.feas, res.slack);
 feas=1  slack=5.000e-01
 ```
 
-`res.feas` is the feasibility flag and `res.slack` the certificate slack (a
-positive value here confirms a strictly feasible storage certificate). The
-product-cone variant `mvst_stab_sos_modes` handles switched systems.
-For a minimum dwell-time $\bar T$, the timer stops at $\bar T$.
-The flow inequality then holds with zero timer derivative, including
-the diffusion terms and the prescribed decay rate. The function
-`res.Pfun` for each mode evaluates the certificate at $\bar T$ for all later times.
-Feasibility gives a sufficient dwell-time. An exact threshold for a
-periodic signal need not coincide with this bound.
+Here `res.feas` tests whether the computed slack exceeds
+$10^{-7}$. Check the recovered inequalities before using the result.
+For a minimum dwell-time $\bar T$, the flow inequality at $\bar T$
+also holds with zero timer derivative. Use
+`res.Pfun(min(tau,Tbar))` in the single-mode case.
+For switched systems `mvst_stab_sos_modes` returns a cell array
+`res.Pfun` with one function per mode, with the timer already limited to $\bar T$.
+The resulting bound need not equal a critical period.
 
 This routine requires SOSTOOLS and an SDP backend (see
 [Getting started](01-getting-started.md)). The exact `S.stability` needs only
@@ -367,17 +372,20 @@ crit=2.3105 margin_at=2.1e-09
 
 The system is stable for dwell-time periods below `res.crit = 2.3105` and unstable
 above; `res.margin_at` is the margin at the returned value (zero up to the
-bisection tolerance). If the margin does not change sign on `range`, the
-function errors rather than returning an end point.
+bisection tolerance). Choose an interval containing a single crossing.
+The routine rejects an interval if the two boundary values of
+the margin lie strictly on the same side of the threshold.
 
 ### `mvst_stab_delay`: delay-independent stability
 
-`res = mvst_stab_delay(sys, opts)` certifies stability for all delays
-`h_i >= 0` at once, by a Lyapunov-Krasovskii LMI and, equivalently, the
-spectrum of the zero-delay operator. `opts.domain` is `'ct'` (default), `'dt'`,
-or `'positive'`; `sys` carries the drift `A0`, the drift channels, and a cell
-`Ad` of delayed blocks. It is a SOSTOOLS program by default (any backend, including `'nosdp'`); the legacy
-YALMIP formulation is `opts.engine = 'yalmip'` (optional external dependency).
+`res = mvst_stab_delay(sys, opts)` tests delay-independent stability.
+For `opts.domain = 'ct'` (default), supply `A0`, a cell `Al` of
+instantaneous channels and a cell `Ad` of delayed channels.
+For `'dt'` use `Jl` and `Hd`, respectively, and integer delays.
+The matrix inequalities use SOSTOOLS by default or YALMIP with
+`opts.engine = 'yalmip'`. For `'positive'` supply a Metzler matrix
+`A0` and a nonnegative delayed matrix `A1`. This case uses a linear
+program for the sum of the two matrices.
 
 ```matlab
 C = struct('A0',diag([-2 -3]),'Ad',{{diag([0.5 0.5])}});

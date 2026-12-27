@@ -1,21 +1,8 @@
 function ex_stab_rates_combined()
-%EX_STAB_RATES_COMBINED  Native vertically-stacked consolidation of the three
-%  stability-by-lifting plots of fig:stab:rates, replacing the former side-by-side
-%  minipage tiling (ex_stab_rates.pdf, itself a two-row panel, next to
-%  sd_stab_sos.pdf).  ALL curves are RECOMPUTED FROM SOURCE here (no stale PDFs
-%  are loaded):
-%    (a) Poissonian-jump diffusion (ex00_stability.m, section (b)): exact spectral
-%        abscissa of the lifted flow operator versus the jump rate lambda_1;
-%        the critical rate lambda* (off the plotted window) is returned by the
-%        matrix-SOS feasibility bisection (MVST_STAB_SOS, arbitrary dwell-time).
-%    (b) sampled-data system with the nominal gain (ex00_stability.m, section (c)):
-%        exact monodromy spectral radius versus the sampling period, the maximum
-%        stable period Tbar* returned by the matrix-SOS feasibility bisection
-%        (periodic dwell-time), where the exact radius crosses 1.
-%    (c) sampled-data worked instance (ex_stab_sd_sos.m): exact augmented
-%        monodromy spectral radius versus the sampling period, with the maximum
-%        stable period Tbar* from the timer-dependent matrix-SOS bisection marked.
-%  Figure only: this script writes NO data macros.
+%EX_STAB_RATES_COMBINED  Spectral tests for Poisson resets and sampling.
+%  Compare the spectral abscissa or radius with the numerical estimates
+%  from SOS bisection. The rounded periods can exceed the thresholds.
+%  See also EX00_STABILITY, EX_STAB_SD_SOS.
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
 % requires mvst_setup (library and solvers on the path)
@@ -55,8 +42,11 @@ end
 sfeasSd = @(Tb) mvst_stab_sos( ...
     struct('A0',Ab0,'Ac',Abl,'J',Jb), struct('type','periodic','Tbar',Tb,'deg',4)).slack;
 TbarCrit = sos_bisect(sfeasSd, 0.05, 2.0, 'feaslo');
-TbarCritExact = crossing(Tbars, rsd, 1);
-fprintf('(b) sampled-data  : Tbar* SOS=%.4f exact=%.4f (rel. dev. %.2e), nominal Tbar=%.4f\n', ...
+radius = @(T) max(abs(eig(Jlift*expm(T*Lsd))));
+TbarCritExact = fzero(@(T) radius(T)-1,[Tbars(1) Tbars(end)]);
+fprintf('Rounded period %.3f gives radius %.7f. Stability requires radius < 1.\n', ...
+    round(TbarCrit,3), radius(round(TbarCrit,3)));
+fprintf('(b) sampled-data  : Tbar* SOS=%.4f spectral=%.4f (rel. dev. %.2e), nominal Tbar=%.4f\n', ...
     TbarCrit, TbarCritExact, abs(TbarCrit-TbarCritExact)/TbarCritExact, TbarNom);
 
 % ===== panel (c): sampled-data worked instance, augmented monodromy =====
@@ -74,6 +64,8 @@ Tstar = lo;
 Tgrid = linspace(0.4*Tstar, 1.6*Tstar, 50);
 rad   = arrayfun(@(T) mono_radius_sd(Atil,Jtil,T), Tgrid);
 radAt = mono_radius_sd(Atil,Jtil,Tstar);
+fprintf('Rounded period %.3f gives radius %.7f. Stability requires radius < 1.\n', ...
+    round(Tstar,3), mono_radius_sd(Atil,Jtil,round(Tstar,3)));
 fprintf('(c) sd instance   : Tbar* SOS=%.4f  radAt=%.4f\n', Tstar, radAt);
 
 % ===== combined 3-row figure (native, readable) =====
@@ -112,7 +104,7 @@ plot(axc, Tstar, radAt, 'o','MarkerSize',7,'MarkerFaceColor',gc.order(3,:), ...
      'MarkerEdgeColor','k','HandleVisibility','off');
 xlabel(axc,'sampling period $\bar T$','Interpreter','latex');
 ylabel(axc,'augmented monodromy spectral radius','Interpreter','latex');
-title(axc,sprintf('(c) Sampled-data worked instance, $\\bar T^\\star=%.3f$',Tstar), ...
+title(axc,'(c) Sampled-data system, pole placement', ...
     'Interpreter','latex','FontWeight','normal');
 set(axc,'FontSize',11);
 
@@ -159,16 +151,4 @@ switch mode
         end
 end
 xc = 0.5*(lo+hi);
-end
-
-% =========================================================================
-function xc = crossing(x, y, level)
-%CROSSING  Last crossing of Y through LEVEL (linear interpolation).
-xc = NaN;
-for k = numel(x)-1:-1:1
-    if (y(k) - level)*(y(k+1) - level) <= 0
-        xc = x(k) + (level - y(k))*(x(k+1) - x(k))/(y(k+1) - y(k));
-        return
-    end
-end
 end

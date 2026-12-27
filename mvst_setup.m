@@ -1,6 +1,6 @@
 function mvst_setup(opts)
-%MVST_SETUP  Put the MVST companion library on the MATLAB path and run the
-%   solver doctor.  Run once per session from the folder containing this file.
+%MVST_SETUP  Put the MVST library on the MATLAB path and run the
+%   solver checks.  Run once per session from the folder containing this file.
 %       mvst_setup
 %
 %   MVST_SETUP adds
@@ -21,7 +21,7 @@ function mvst_setup(opts)
 %   own installation) is respected: the bundled copy of that solver is not
 %   added.  SDPT3 ships without compiled MEX files: run install_sdpt3 once.
 %   SeDuMi needs its MEX files for fast solves: run install_sedumi once (the
-%   doctor prints this hint when a solver is found but does not solve).
+%   solver check prints this hint when a solver is found but does not solve).
 %
 %   Name/value options:
 %     'examples'   (logical, default false) also add examples/ to the path.
@@ -30,7 +30,7 @@ function mvst_setup(opts)
 %
 %   Example:
 %       mvst_setup('examples', true);        % also expose the example scripts
-%       mvst_setup('quiet', true);           % path only, no doctor report
+%       mvst_setup('quiet', true);           % path only, no solver report
 %       mvst_setup('thirdparty', false);     % use your own solver installation
 %
 %   See also MVST.SOLVERCHECK, MVST.OPTIONS, MVST.SYSTEM, RUN_ALL_TESTS.
@@ -46,10 +46,10 @@ function mvst_setup(opts)
     addpath(fullfile(root, 'bookutil'));        % plotting style / figure helpers
     addpath(fullfile(root, 'tests'));           % test battery
     if opts.examples
-        addpath(fullfile(root, 'examples'));    % companion example scripts
+        addpath(fullfile(root, 'examples'));    % example scripts
     end
 
-    fprintf('MVST companion library added to the path.\n');
+    fprintf('MVST library added to the path.\n');
     fprintf('  root : %s\n', root);
     fprintf('  lib  : %s\n', fullfile(root, 'lib'));
     fprintf('  bookutil : %s\n', fullfile(root, 'bookutil'));

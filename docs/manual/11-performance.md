@@ -2,30 +2,26 @@
 
 [Manual index](index.md) | Prev: [Positive systems](10-positive-systems.md) | Next: [API reference](13-api-reference.md)
 
-This chapter covers the further performance measures (`mvst_perf`, method
-`S.perf`, and its dwell-time backend `mvst_perf_dwell`), which correspond to the
-**Further Performance Measures** chapter of the companion monograph. Every
-quantity is defined below as a display before the code that computes it, so the
-chapter stands on its own.
+The function `mvst_perf` (method `S.perf`) computes induced gains
+and measures based on the controllability Gramian. The routine
+`mvst_perf_dwell` computes bounds under dwell-time conditions.
 
 ## The performance measures
 
 ### Signal norms
 
-The performance measures are induced gains and averages built on the standard
-signal norms. For a signal $s$,
-
+For a measurable deterministic signal $s$, the squared energy norm
+and the peak norm are
 $$
-\|s\|_{L_2}^2 = \int_0^\infty \|s(t)\|^2\, dt
-\qquad(\text{energy}),
+\|s\|_{L_2}^2=\int_0^\infty\|s(t)\|^2\mathrm{d}t,
 \qquad
-\|s\|_{L_\infty} = \sup_{t \ge 0} \|s(t)\|
-\qquad(\text{peak}),
+\|s\|_{L_\infty}=\operatorname*{\text{ess sup}}_{t\ge0}\|s(t)\|.
 $$
-
-with $\ell_2$ and $\ell_\infty$ the discrete counterparts summed / maximized over
-the jump instants. The hybrid norms combine the flow ($L$) and jump ($\ell$)
-parts of a mixed continuous-discrete signal.
+For discrete signals use the sum and the supremum over the jump
+indices. For a hybrid signal add the two squared energy norms
+and take the larger of the two peak norms. For a stochastic signal
+the squared mean-square energy norm is the expectation of the
+squared energy norm.
 
 ### The Gramian
 
@@ -55,8 +51,10 @@ a zero jump output.
 
 ### The measures, defined
 
-The field `res.gamma` gives the requested level. The following
-two formulas are stated for continuous-time signals.
+The field `res.gamma` gives the numerical level. The next two
+formulas use continuous-time signals with zero initial state
+and finite nonzero input energy. For stochastic inputs and outputs
+use the mean-square norms defined above.
 
 The **mean-square L2 gain** `'l2'` is the worst-case energy amplification (the
 $H_\infty$-type gain), delegated to `mvst_l2gain`:
@@ -112,7 +110,10 @@ mean and peak powers.
 
 In the impulsive/sd column, `l2` and `tracegain` refer to a flow input
 and sampled output without resets. The other entries refer to the
-periodic system above.
+periodic system above. For `l2` and `tracegain` the switched case
+uses the dwell-time bound and the Markov jump and Poisson calculations
+use finite-horizon shooting. Squaring a numerical estimate gives
+an estimate of the trace gain.
 
 | measure | ct | mjls | switched | impulsive/sd | poisson |
 |---|---|---|---|---|---|
@@ -173,20 +174,27 @@ fprintf('p2p = %.4f\n',r.gamma);
 p2p = 2.1523
 ```
 
-For `p2p` and `peakfull`, the toolbox computes upper bounds.
-The calculations search a grid of decay parameters
-and refine the flow rate locally. The fields `lambda` and `nu` give
-the selected parameters. For `p2p`, set `opts.timer = true` to try a
-timer-dependent certificate starting from a constant one. An infinite
-result means that the search found no finite bound.
+The measure `p2p` bounds the deterministic output peak for inputs
+of peak norm at most one, starting from rest. The full-block
+calculation `peakfull` uses the squared output level. For a
+certificate matrix $P$, the respective flow output tests are
+$$
+C^\top C\preceq\gamma^2 P,\qquad C^\top C\preceq\gamma P.
+$$
+Both searches use a grid of decay parameters and refine the flow
+rate locally. The fields `lambda` and `nu` give the selected values.
+For `p2p`, set `opts.timer = true` to try a timer-dependent
+certificate starting from a constant one. An infinite result
+means that the search found no finite bound.
 
 In this example `gammaLB` is empty because the system has resets.
 For a stable continuous-time system without jumps, the lower bounds
-returned in `gammaLB` for `p2p` and for the full-block peak level
-`peakfull` are, respectively,
+returned in `gammaLB` for `p2p` and `peakfull` are, respectively,
 $$
-\|CA^{-1}B_w\|_2\quad\text{and}\quad\|CA^{-1}B_w\|_2^2.
+\sigma_{\max}(CA^{-1}B_w)\quad\text{and}\quad
+\sigma_{\max}(CA^{-1}B_w)^2,
 $$
+where $\sigma_{\max}$ denotes the largest singular value.
 
 ## Worked case study: a performance sweep
 
@@ -202,7 +210,7 @@ $$
 with the disturbance entering the velocity channel, measure its performance, and
 sweep the damping.
 
-**Step 1: measure the performance.**
+**Step 1. Measure the performance.**
 
 ```matlab
 w0 = 1.0; zeta = 0.15;
@@ -220,9 +228,9 @@ peak = 1.666667
 l2   = 3.371521
 ```
 
-**Step 2: sweep the damping ratio.** As $\zeta$ falls, the resonance sharpens
-and every gain grows; the $L_2$ ($H_\infty$) gain, which sees the resonant peak
-directly, grows fastest:
+**Step 2. Sweep the damping ratio.** Reducing $\zeta$ sharpens
+the resonance. We compare the energy gain with the $H_2$ cost
+and the energy-to-peak gain.
 
 ```matlab
 fprintf('%6s %10s %10s %10s\n','zeta','h2','e2p','l2');
@@ -242,9 +250,10 @@ end
   0.70   0.597614   0.597614   1.000245
 ```
 
-The $H_2$ and energy-to-peak costs coincide because the output is scalar (see the note on scalar outputs above), while the $L_2$ gain climbs from $1.0$ at $\zeta = 0.7$ to $5.0$ at
-$\zeta = 0.1$: a lightly damped mode is far more sensitive to worst-case
-disturbance energy than the average-power measures suggest.
+The $H_2$ cost and energy-to-peak gain coincide because the system
+has a scalar output and no jumps. As $\zeta$ decreases from $0.7$
+to $0.1$, the induced $L_2$-gain increases by a factor of about
+five, compared with about $2.65$ for the other two measures.
 
 The calculations in this case study use base MATLAB. The timer
 inequalities use SOSTOOLS with a supported solver. The optional

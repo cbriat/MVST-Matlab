@@ -1,8 +1,8 @@
 function res = mvst_perf(sys, arg2, opts)
 %MVST_PERF  Generic performance-analysis dispatcher (Chapter "Further
 %  Performance Measures", Ch. 11).  One entry point for the performance
-%  measures the book states conditions for, routed per system class to the
-%  matching exact engine (Riccati / lifted-eigenvalue for the induced gains,
+%  measures supported for each system class, using the corresponding
+%  numerical method (Riccati / lifted-eigenvalue for the induced gains,
 %  matrix-exponential / Lyapunov Gramian for the covariance measures).
 %
 %  ------------------------------------------------------------------------
@@ -304,7 +304,7 @@ end
 
 % -------------------------------------------------------------------------
 %  Class resolution for the Gramian measures.  Only 'ct' and 'impulsive' are
-%  book-characterized (th:perf:e2p:*, th:perf:h2:*).  Everything else routes
+%  supported here.  Everything else routes
 %  to the unsupported-class diagnostic.
 % -------------------------------------------------------------------------
 function cls = resolve_gramian_class(sys, opts, measure)
@@ -338,11 +338,8 @@ end
 % -------------------------------------------------------------------------
 function unsupported(cls, measure)
 error('mvst:perf:unsupported', ...
-    ['Measure ''%s'' is not covered for the ''%s'' class: the book states ' ...
-     'no Gramian (covariance) condition for it (the induced-gain theorems ' ...
-     'cover this class instead).  Nearest supported pair: ''tracegain'' or ' ...
-     '''l2'' on the ''%s'' class (both delegate to MVST_L2GAIN).'], ...
-    measure, cls, cls);
+    'Measure ''%s'' is unavailable for the ''%s'' class. See help mvst_perf.', ...
+    measure, cls);
 end
 
 % =========================================================================

@@ -1,114 +1,37 @@
 function res = mvst_game_sos(sys, game, dwell, mode, opts)
-%MVST_GAME_SOS  Generic SOSTOOLS state-feedback zero-sum GAME / minimax program
-%  for linear impulsive Hermitian matrix-valued systems, the game analogue of
-%  MVST_STAB_SOS (stability), MVST_STABZ_SOS (stabilization synthesis) and
-%  MVST_DISS_SOS (dissipativity analysis).  It returns the critical
-%  disturbance-attenuation level GAMMASTAR of the H-infinity / minimax game
-%  (minimizer control u, maximizer disturbance w) and the associated central
-%  gains, over every dwell-time type of the zero-sum games chapter.
+%MVST_GAME_SOS  State-feedback attenuation by sum-of-squares synthesis.
+%   RES = MVST_GAME_SOS(SYS,GAME,DWELL,MODE,OPTS) searches for a
+%   bounded-real certificate Y=P^(-1), W=Ku*Y for the flow or step cost
+%        x'*Q*x + u'*Ru*u - gamma^2*w'*w.
+%   SYS.A0, Bu and Bw specify the dynamics. Pair multiplicative channels
+%   Ac and Bc in the third dimension. The disturbance enters only the
+%   drift or the deterministic part of the discrete transition.
+%   The continuous-time model admits Poisson resets Jf with rates lamf
+%   and control matrices BJf, and scheduled resets J with control
+%   matrices BJ. Jump controls have no separate cost. All data are real.
+%   GAME.Q is positive semidefinite and GAME.Ru is positive definite.
 %
-%  ---------------------------------------------------------------------------
-%  WHAT IS COMPUTED, AND THE HONESTY CAVEAT (read this).
-%  ---------------------------------------------------------------------------
-%  The book's dual game certificate (Theorem th:game:LMI, Corollary
-%  cor:CT:game:LMI, Theorem th:game:inf:LMI and the causal dwell-time
-%  Theorem th:game:periodic) is the game Riccati INEQUALITY
+%   DWELL.type is 'arbitrary' (default), 'discrete', 'periodic',
+%   'minimum' or 'range'. For the last three cases give Tbar or the
+%   pair Tmin, Tmax and optionally deg (default 2). The default scheduled
+%   reset in these three cases is the identity. DWELL.alpha is a
+%   nonnegative flow shift (default 0).
+%   MODE is 'gamma' for bisection (default) or 'feas' for a fixed
+%   GAME.gamma (default 1). OPTS selects the solver via MVST_OPTS.
 %
-%        Isaacs cond.~(eq:Isaacs:gen) for I, I^j ;
-%        I / G  >= 0 ,   I^j / G^j >= 0 ,
+%   Check RES.feas first. On numerical acceptance, gamma and gammastar
+%   give the trial level, P(tau) the storage matrix and Ku(tau) the
+%   control gain at elapsed time tau. On flows Kw(tau)=Bw'*P(tau)/gamma^2
+%   maximizes the disturbance term for this storage. In discrete time
+%   Kw is empty. Feasibility alone does not establish a game saddle.
+%   Kffun(tau) and KJfun(tau) give the Poisson and scheduled reset gains
+%   when applicable. For minimum dwell-time the timer stops at Tbar.
+%   Kf and KJ give matrices only for constant or fixed-time gains.
+%   On failure the levels are NaN and storage and gains are empty.
+%   RES.slack, RES.info.solverinfo and the bisection history RES.hist
+%   describe the numerical tests. Numerical rejection is inconclusive.
 %
-%  where G = [I_uu I_uw ; I_uw^* I_ww] is the INDEFINITE Isaacs block
-%  (eq:Ghat), I_uu = R_u >= 0 (minimizer), I_ww = -R_w <= 0 (maximizer).  As
-%  the book stresses (the remark after th:game:LMI, lines "In contrast to the
-%  optimal control dual ... this is NOT a plain LMI"), the generalized Schur
-%  complement of the indefinite G is rational in P and paired with the
-%  saddle-inertia condition, so it is NOT jointly convex in the dual variable.
-%  It therefore cannot be handed to an SDP/SOS solver verbatim.
-%
-%  This routine solves instead the SUFFICIENT convex relaxation obtained by
-%  the classical bounded-real change of variables Y = P^{-1}, W = K Y (the
-%  same congruence MVST_STABZ_SOS uses for stabilization).  In the separated
-%  H-infinity setting I_uw = 0 (the game / bounded-real case singled out in
-%  the same remark, eq. with I/G = I11 - I1u pinv(I_uu) I1u^* - I1w pinv(I_ww)
-%  I1w^*), this relaxation is EXACT: minimizing gamma over the synthesis LMI
-%  reproduces the stabilizing solution of the continuous-time HJI-GRE
-%  (cor:CT:game:fh, eq:CT:game:GRE) and hence the true gamma*.  In general
-%  (timer-dependent / dwell-time certificates, or nonzero cross term) the SOS
-%  value is an UPPER BOUND on gamma*, converging as the certificate degree
-%  grows.  This is the mirror of the honesty note in MVST_DISS_SOS: the exact
-%  per-class solvers MVST_GAME_GAMMA_CT* integrate the Riccati and return the
-%  exact gamma*; this routine returns a certified upper bound.
-%
-%  ---------------------------------------------------------------------------
-%  MODEL  (mirrors the OTHER SOS routines; any omitted field defaults away).
-%  ---------------------------------------------------------------------------
-%  SYS fields:
-%    .A0   n x n         flow drift A
-%    .Bu   n x mu        flow control input  B_u   (minimizer)
-%    .Bw   n x mw        flow disturbance input B_w (maximizer)
-%    .Ac   n x n x q     flow state-multiplicative (Brownian/Levy) channels;
-%                        pass sqrt(c_l) A_l, fold the Levy mean drift into A0
-%    .Bc   n x mu x q    input-multiplicative noise selectors (paired with .Ac)
-%    .Jf   n x n x pf    SPONTANEOUS (Poisson) jump maps J_r
-%    .BJf  n x mu x pf   spontaneous-jump control selectors (paired with .Jf)
-%    .lamf 1 x pf        Poisson rates
-%    .J    n x n [x p]   SCHEDULED (dwell-time / sampling) jump map(s) (default I
-%                        when a jump condition is required)
-%    .BJ   n x mu [x p]  scheduled-jump control selectors
-%
-%  GAME weights (the minimax cost is |z|^2 - gamma^2 |w|^2 with
-%    z = [Q^{1/2} x ; R_u^{1/2} u], exactly the weights of MVST_GAME_GAMMA_CT):
-%    .Q    n x n  >= 0   state weight
-%    .Ru   mu x mu > 0   control weight
-%    .gamma  fixed level (used only in 'feas' mode).
-%
-%  DWELL  (identical taxonomy to MVST_STABZ_SOS / MVST_DISS_SOS):
-%    .type 'arbitrary' | 'discrete' | 'periodic' | 'minimum' | 'range'
-%          ('arbitrary' = constant certificate: CT LTI / GBM / Poisson game,
-%                         Poisson jumps live in the flow via Jf/lamf, no
-%                         scheduled jump; EXACT for the CT LTI separated game;
-%           'discrete'  = pure DT bounded-real game (transition A0, inputs
-%                         Bu,Bw, output (Q,Ru), constant certificate);
-%           'periodic'  = fixed dwell-time Tbar, single scheduled jump at Tbar
-%                         (sampled-data game), th:game:periodic;
-%           'minimum'   = minimum dwell-time Tbar, ramp on [0,Tbar] + frozen
-%                         tail;
-%           'range'     = ranged dwell-time [Tmin,Tmax] via the dwell mult.)
-%    .Tbar (periodic,minimum) ; .Tmin,.Tmax (range)
-%    .deg  timer polynomial degree of the certificate (default 2; forced 0 for
-%          arbitrary/discrete)
-%    .alpha optional flow shift (default 0)
-%
-%  MODE: 'gamma' (default; bisection on gamma for the critical level, mirroring
-%        MVST_GAME_GAMMA_CT) | 'feas' (feasibility at the fixed game.gamma).
-%
-%  ---------------------------------------------------------------------------
-%  RETURNS
-%  ---------------------------------------------------------------------------
-%  RES:
-%    .gammastar  critical level (upper bound on the true gamma*; == gamma* for
-%                the CT LTI separated game).  Also aliased as .gamma.
-%    .feas       feasibility flag at the returned level.
-%    .P          @(tau) -> P(tau) = Y(tau)^{-1}, the game-value certificate
-%                (dual variable of th:game:inf:LMI).
-%    .Ku         @(tau) -> central MINIMIZER (control) gain K_u = W Y^{-1}.
-%                Cleanly recoverable from the synthesis variables.
-%    .Kw         @(tau) -> central MAXIMIZER (disturbance) gain
-%                K_w = gamma^{-2} Bw^* Y^{-1} (eq:game:Ks reading Bw^* P).
-%                CAVEAT: this equals the true saddle maximizer gain only at the
-%                converged critical level (where Y^{-1} is the HJI-GRE
-%                solution); at a strictly feasible slack level it is the
-%                worst-case gain w.r.t. the certificate, not the game value.
-%    .Kf,.KJ     spontaneous- / scheduled-jump control gains (empty if absent).
-%    .slack, .hist, .info.
-%
-%  OPTS (struct or MVST.OPTIONS, optional): .solver selects the SDP backend
-%  ('sedumi' (default) | 'sdpt3' | 'mosek' | 'nosdp'), normalized by MVST_OPTS.
-%
-%  VALIDATION (mvst_game_sos_selftest, run by mvst_game_sos('selftest')):
-%    the CT arbitrary game against MVST_GAME_GAMMA_CT on small instances
-%    (SOS bound >= exact gamma*, agreeing to solver tolerance in the separated
-%    case), plus a degree-refinement check.
+%   See also MVST_GAME_GAMMA, MVST_DISSYN_SOS, MVST_GAME_SOS_SELFTEST.
 
 if nargin == 1 && ischar(sys) && strcmp(sys,'selftest')
     res = mvst_game_sos_selftest(); return;
@@ -116,7 +39,7 @@ end
 if nargin < 4 || isempty(mode); mode = 'gamma'; end
 if nargin < 3 || isempty(dwell); dwell = struct('type','arbitrary'); end
 if nargin < 5; opts = struct(); end
-if ~isstruct(sys)
+if ~isstruct(sys) || ~isscalar(sys)
     error('mvst:game_sos:input', ...
         'SYS must be a rich struct with fields .A0, .Bu, .Bw.');
 end
@@ -125,26 +48,21 @@ for f = {'A0','Bu','Bw'}
         error('mvst:game_sos:input', 'SYS.%s is required.', f{1});
     end
 end
-if nargin < 2 || ~isstruct(game)
+if nargin < 2 || ~isstruct(game) || ~isscalar(game)
     error('mvst:game_sos:input', ...
         'GAME must be a struct carrying the weights .Q and .Ru.');
 end
-oo = mvst_opts(opts); solver = oo;   % normalized options travel to the solve
-
-n  = size(sys.A0,1);
-mu = size(sys.Bu,2);
-mw = size(sys.Bw,2);
-sys = fill_defaults(sys, n, mu);
-if ~isfield(game,'Q')  || isempty(game.Q);  game.Q  = zeros(n);  end
-if ~isfield(game,'Ru') || isempty(game.Ru); game.Ru = eye(mu);   end
+[sys,game,dwell] = check_data(sys,game,dwell);
+n = size(sys.A0,1); mu = size(sys.Bu,2); mw = size(sys.Bw,2);
+solver = mvst_opts(opts,true,'sos');
 
 switch mode
     case 'gamma'
         res = bisect_gamma(sys, game, dwell, n, mu, mw, solver);
     case 'feas'
         g = getf(game,'gamma',1);
-        res = solve_once(sys, game, dwell, n, mu, mw, g, true, solver);
-        res.gammastar = g; res.gamma = g;
+        validateattributes(g,{'numeric'},{'real','finite','scalar','positive'});
+        res = solve_once(sys, game, dwell, n, mu, mw, g, solver);
         res = finish_gains(res, sys, mu, mw, dwell);
     otherwise
         error('mvst:game_sos:mode','unknown mode "%s"', mode);
@@ -153,42 +71,30 @@ end
 
 % =========================================================================
 function res = bisect_gamma(sys, game, dwell, n, mu, mw, solver)
-%BISECT_GAMMA  Smallest gamma for which the synthesis game LMIs are SOS-feasible.
-%   Mirrors MVST_GAME_GAMMA_CT's bracket-then-bisect, but feasibility is
-%   decided by slack maximization (robust near the boundary), as in the rest
-%   of the SOS family.
-lo = 1e-3; hi = 1.0; Rbest = []; grow = 0; hist = [];
-while true
-    r = solve_once(sys, game, dwell, n, mu, mw, hi, true, solver);
-    hist(end+1,:) = [hi, r.slack]; %#ok<AGROW>
-    if r.feas; Rbest = r; break; end
-    hi = 2*hi; grow = grow + 1;
-    if grow > 30; break; end
+% Keep an accepted solution together with its own trial level.
+lo = 1e-3; hi = 1; hist = [];
+for k = 1:31
+    res = solve_once(sys, game, dwell, n, mu, mw, hi, solver);
+    hist(end+1,:) = [hi, res.slack]; %#ok<AGROW>
+    if res.feas, break; end
+    hi = 2*hi;
 end
-for it = 1:26
-    mid = 0.5*(lo + hi);
-    r = solve_once(sys, game, dwell, n, mu, mw, mid, true, solver);
-    hist(end+1,:) = [mid, r.slack]; %#ok<AGROW>
-    if r.feas; hi = mid; Rbest = r; else; lo = mid; end
+if res.feas
+    for it = 1:26
+        mid = 0.5*(lo + hi);
+        r = solve_once(sys, game, dwell, n, mu, mw, mid, solver);
+        hist(end+1,:) = [mid, r.slack]; %#ok<AGROW>
+        if r.feas, hi = mid; res = r; else, lo = mid; end
+    end
+    res = finish_gains(res,sys,mu,mw,dwell);
 end
-res = Rbest;
-if isempty(res)
-    res = solve_once(sys, game, dwell, n, mu, mw, hi, false, solver);
-end
-res.gammastar = hi; res.gamma = hi;
 res.hist = sortrows(hist,1);
-res = finish_gains(res, sys, mu, mw, dwell);
 end
 
 % =========================================================================
-function res = solve_once(sys, game, dwell, n, mu, mw, gam, useSlackObj, solver)
-%SOLVE_ONCE  Build and solve the bounded-real GAME synthesis program at a
-%   fixed disturbance level gam.  Variables Y = P^{-1} (>0), W = K Y, the
-%   change of variables that convexifies the indefinite dual DLMI of
-%   th:game:LMI into the sufficient certificate documented in the header.
+function res = solve_once(sys, game, dwell, n, mu, mw, gam, solver)
 tol    = 1e-7;
 Rcap   = 1e4;                      % certificate-magnitude cap 0 < Y <= Rcap I
-margin = 1e-7;
 epsY   = 1e-6;                     % Y >= epsY I  (so P = Y^{-1} exists)
 alpha  = getf(dwell,'alpha',0);
 Cq = realsqrt_psd(game.Q);        % Q = Cq^*Cq
@@ -213,11 +119,11 @@ if pf > 0; [prog, Wf] = sospolymatrixvar(prog, mons, [mu n]); end
 if p  > 0; [prog, WJ] = sospolymatrixvar(prog, mons, [mu n]); end
 gt = th*(1-th);
 
-if useSlackObj; slk = sl; else; slk = margin; end
+slk = sl;
 
 % ------------------------------------------------ flow (or DT) game condition
 if strcmp(dwell.type,'discrete')
-    Phi = discrete_game(sys, Y, W, game, gam, Cq, Cr, n, mu, mw, q);
+    Phi = discrete_game(sys, Y, W, gam, Cq, Cr, n, mw, q);
     prog = matle(prog, Phi, slk);              % Phi <= -slk I
 else
     Ydot = diff(Y, th)/T;
@@ -257,42 +163,55 @@ if p > 0 && ~strcmp(dwell.type,'discrete')
     end
 end
 
-% ------------------------- certificate scaling 0 < epsY I <= Y <= Rcap I
+% Divide the upper bound by Rcap to avoid poorly scaled solver data.
+% On the timer interval the free multiplier is scaled accordingly.
 if isTimer
     [prog, Xlo] = sospolymatrixvar(prog, monomials(th,0:2*deg), [n n], 'symmetric');
     prog = matsos(prog, Y - epsY*eye(n) - gt*Xlo);   prog = matsos(prog, Xlo);
     [prog, Xhi] = sospolymatrixvar(prog, monomials(th,0:2*deg), [n n], 'symmetric');
-    prog = matsos(prog, Rcap*eye(n) - Y - gt*Xhi);   prog = matsos(prog, Xhi);
+    prog = matsos(prog, eye(n) - Y/Rcap - gt*Xhi);   prog = matsos(prog, Xhi);
 else
     prog = matsos(prog, Y - epsY*eye(n));
-    prog = matsos(prog, Rcap*eye(n) - Y);
+    prog = matsos(prog, eye(n) - Y/Rcap);
 end
 
-if useSlackObj; prog = sossetobj(prog, -sl); end
-o = mvst_sosopts(solver);
-[prog, info] = mvst_sossolve(prog, o);
+prog = sossetobj(prog, -sl);
+[prog, info] = mvst_sossolve(prog, mvst_sosopts(solver));
+res = struct('type',dwell.type,'slack',NaN,'feas',false,'gamma',NaN, ...
+    'gammastar',NaN,'P',[],'Ku',[],'Kw',[],'KJ',[],'Kf',[], ...
+    'KJfun',[],'Kffun',[],'hist',[]);
+res.info = struct('Y',[],'W',[],'Wf',[],'WJ',[],'T',T,'deg',deg, ...
+    'alpha',alpha,'solverinfo',info,'trial',gam);
+if ~mvst_sos_solution_available(prog,info), return; end
+res.slack = double(sosgetsol(prog,sl));
+if ~isfinite(res.slack) || res.slack <= tol, return; end
 
-Yv = sosgetsol(prog, Y);  Wv = sosgetsol(prog, W);
-Wfv = zeros(mu,n); if pf>0; Wfv = sosgetsol(prog, Wf); end
-WJv = zeros(mu,n); if p >0; WJv = sosgetsol(prog, WJ); end
-if useSlackObj
-    sval = double(sosgetsol(prog, sl));
-    feas = sval > tol;
-else
-    sval = margin;
-    feas = (info.pinf == 0 && info.dinf == 0 && info.numerr < 2);
+% Check the original inequalities, independently of the SOS multipliers.
+Yv = sosgetsol(prog,Y);
+coef = mvst_stabz_coefficients(Yv,deg);
+if ~mvst_stabz_positive(coef,0,epsY/2), return; end
+cap = -coef; cap(:,:,1) = cap(:,:,1) + Rcap*eye(n);
+if ~mvst_stabz_positive(cap,0,-tol*Rcap), return; end
+if ~check_block(prog,Phi,deg,0,tol), return; end
+if strcmp(dwell.type,'minimum') && ~check_block(prog,Phi0,0,0,tol), return; end
+if p > 0
+    if strcmp(dwell.type,'range')
+        if ~check_block(prog,Dj,deg,dwell.Tmin/T,tol), return; end
+    elseif ~check_block(prog,Dj,0,0,tol)
+        return
+    end
+end
+res.info.Y = Yv; res.info.W = sosgetsol(prog,W);
+if pf > 0, res.info.Wf = sosgetsol(prog,Wf); end
+if p > 0, res.info.WJ = sosgetsol(prog,WJ); end
+res.feas = true; res.gamma = gam; res.gammastar = gam;
 end
 
-res.type  = dwell.type;
-res.slack = sval;
-res.feas  = feas;
-res.gamma = gam;
-res.P     = @(tau) inv(evalmat(Yv, th, tau/T, n, n));
-res.info  = struct('Y',Yv,'W',Wv,'Wf',Wfv,'WJ',WJv,'T',T,'deg',deg, ...
-                   'alpha',alpha,'solverinfo',info);
+function ok = check_block(prog,expr,deg,a,tol)
+coef = mvst_stabz_coefficients(sosgetsol(prog,expr),deg);
+ok = mvst_stabz_positive(-coef,a,tol);
 end
 
-% =========================================================================
 function C = flow_game(sys, Y, Ydot, W, Wf, alpha, gam, Cq, Cr, n, mu, mw, q, pf)
 % Bounded-real GAME flow synthesis block (require C <= 0).  Core state block
 %   G11 = -Ydot + He(A0 Y + Bu W) + 2 alpha Y - (sum lamf) Y ,
@@ -303,11 +222,7 @@ function C = flow_game(sys, Y, Ydot, W, Wf, alpha, gam, Cq, Cr, n, mu, mw, q, pf
 %   - control performance: off-diag (Cr W)^*, diag -I (adds W^* Ru W);
 %   - Brownian second moment (l): off-diag (Ac_l Y + Bc_l W)^*, diag -Y;
 %   - Poisson (r): off-diag lamf_r (Jf_r Y + BJf_r Wf)^*, diag -lamf_r Y.
-% Schur-eliminating every trailing block reproduces the game Riccati
-% inequality  He(A0 Y + Bu W) + Y Q Y + W^* Ru W + gam^{-2} Bw Bw^*
-%             + (noise second moments)  <= 0,  the Y = P^{-1}, W = K Y image
-% of I/G >= 0 (cor:CT:game:LMI); the +gam^{-2} Bw Bw^* term entering with the
-% opposite sign to the control term, exactly as flagged after th:game:LMI.
+% Each transition term enters through its second moment.
 lamf = sys.lamf;
 AY  = sys.A0*Y + sys.Bu*W;
 G11 = -Ydot + (AY + AY.') + 2*alpha*Y;
@@ -347,7 +262,7 @@ end
 function D = jump_game(sys, Yend, Y0, WJ, n, p)
 % Scheduled-jump synthesis block (require D <= 0), state reset only:
 %   [ -Yend , row_r[Z_r^*] ; col_r[Z_r] , -I_p (x) Y0 ], Z_r = J_r Yend + BJ_r WJ.
-% Schur -> sum_r Z_r Y0^{-1} Z_r^* - Yend <= 0, the Y = P^{-1} image of the
+% Schur -> sum_r Z_r^* Y0^{-1} Z_r - Yend <= 0, the Y = P^{-1} image of the
 % jump Riccati inequality (dwell-time game, th:game:periodic).  No jump-channel
 % L2 term is carried (sampled-data games reset the state and score in flow).
 Zrow = []; Zcol = [];
@@ -360,63 +275,56 @@ D = (D + D.')/2;
 end
 
 % -------------------------------------------------------------------------
-function D = discrete_game(sys, Y, W, game, gam, Cq, Cr, n, mu, mw, q)
-% Pure DT bounded-real GAME synthesis (require D <= 0).  Closed-loop transition
-% M0 = A0 Y + Bu W, disturbance Bw, performance (Cq Y ; Cr W):
-%   [ -Y      M0        Bw          0     ;
-%     M0^*    -Y        0           Cz^*  ;
-%     Bw^*    0        -gam^2 I     0     ;
-%     0       Cz       0           -I     ]  <= 0,   Cz = [Cq Y ; Cr W].
-% Also carries DT state-multiplicative noise M_l = Ac_l Y + Bc_l W by extending
-% the transition row/col with additional -Y blocks (second-moment sum).
-% NOTE: no exact DT game solver exists in this tree to cross-check against;
-% this member is provided by the standard DT bounded-real synthesis form and
-% is validated only through its CT reduction.
-M0 = sys.A0*Y + sys.Bu*W;
-Cz = [Cq*Y ; Cr*W];  nz = size(Cz,1);
-g2 = gam^2;
-% transition channels (drift + Brownian), each Schur'd against a -Y block
-Mrow = M0.';  nch = 1;
+function D = discrete_game(sys, Y, W, gam, Cq, Cr, n, mw, q)
+% The first row represents the state before the transition. The second
+% represents the disturbance. Only the deterministic transition sees Bw.
+% Eliminating the transition blocks gives the sum of the congruences
+% by [A0*Y+Bu*W, Bw] and [Ac_l*Y+Bc_l*W, 0] against Y^(-1).
+M = sys.A0*Y + sys.Bu*W;
+Z = [M.'; sys.Bw.'];
 for l = 1:q
     Ml = sys.Ac(:,:,l)*Y + sys.Bc(:,:,l)*W;
-    Mrow = [Mrow, Ml.']; nch = nch + 1;        %#ok<AGROW>
+    Z = [Z, [Ml.'; zeros(mw,n)]]; %#ok<AGROW>
 end
-% assemble: [ -Y (x) I_nch (only first is transition target) ...]
-% Simpler: keep the standard single-transition BRL and append noise as extra
-% -Y Schur blocks coupling to the state row.
-D11 = -Y;
-% state row couples to: transition block(s) (dim nch*n), disturbance (mw), 0
-top = [ D11, Mrow, sys.Bw, zeros(n,nz) ];
-midT = [ Mrow.', -blkdiagrep(Y,nch), zeros(nch*n,mw), [Cz.'; zeros((nch-1)*n, nz)] ];
-midW = [ sys.Bw.', zeros(mw,nch*n), -g2*eye(mw), zeros(mw,nz) ];
-botZ = [ zeros(nz,n), [Cz, zeros(nz,(nch-1)*n)], zeros(nz,mw), -eye(nz) ];
-D = [ top; midT; midW; botZ ];
-D = (D + D.')/2;
+Cz = [Cq*Y; Cr*W]; nz = size(Cz,1);
+G = [Cz.'; zeros(mw,nz)];
+core = [-Y zeros(n,mw); zeros(mw,n) -gam^2*eye(mw)];
+D = [core, Z, G; Z.', -blkdiagrep(Y,q+1), zeros(n*(q+1),nz); ...
+     G.', zeros(nz,n*(q+1)), -eye(nz)];
+D = (D+D.')/2;
 end
 
-% =========================================================================
-function res = finish_gains(res, sys, mu, mw, dwell)
-%FINISH_GAINS  Attach the central-gain function handles to RES.
-if ~isfield(res,'info') || ~isfield(res.info,'Y')
-    res.Ku = []; res.Kw = []; res.Kf = []; res.KJ = []; return;
-end
-Yv = res.info.Y; Wv = res.info.W; T = res.info.T; n = size(sys.A0,1);
+function res = finish_gains(res, sys, mu, ~, dwell)
+if ~res.feas, return; end
+Y = res.info.Y; W = res.info.W; T = res.info.T; n = size(sys.A0,1);
 pvar th;
-res.Ku = @(tau) evalmat(Wv,th,tau/T,mu,n) / evalmat(Yv,th,tau/T,n,n);
-res.Kw = @(tau) (sys.Bw.' / evalmat(Yv,th,tau/T,n,n)) / (res.gamma^2);
-res.Kf = []; res.KJ = [];
-if isfield(res.info,'Wf') && any(sys.lamf>0) && size(sys.Jf,3)>0
-    Wfv = res.info.Wf;
-    res.Kf = evalmat(Wfv,th,0,mu,n) / evalmat(Yv,th,0,n,n);
+if strcmp(dwell.type,'minimum')
+    theta = @(tau) min(tau/T,1);
+else
+    theta = @(tau) tau/T;
 end
-if isfield(res.info,'WJ') && size(sys.J,3) > 0
-    WJv = res.info.WJ; thv = 1;
-    if strcmp(dwell.type,'arbitrary'); thv = 0; end
-    res.KJ = evalmat(WJv,th,thv,mu,n) / evalmat(Yv,th,thv,n,n);
+Yfun = @(tau) evalmat(Y,th,theta(tau),n,n);
+gain = @(M,tau) evalmat(M,th,theta(tau),mu,n)/Yfun(tau);
+res.P = @(tau) inv(Yfun(tau));
+res.Ku = @(tau) gain(W,tau);
+if ~strcmp(dwell.type,'discrete')
+    Bw = sys.Bw; gamma = res.gamma;
+    res.Kw = @(tau) (Bw.'/Yfun(tau))/gamma^2;
+end
+if ~isempty(sys.Jf)
+    Wf = res.info.Wf;
+    res.Kffun = @(tau) gain(Wf,tau);
+    if res.info.deg == 0, res.Kf = res.Kffun(0); end
+end
+if ~isempty(sys.J)
+    WJ = res.info.WJ;
+    res.KJfun = @(tau) gain(WJ,tau);
+    if res.info.deg == 0 || ~strcmp(dwell.type,'range') || dwell.Tmin == T
+        res.KJ = res.KJfun(T);
+    end
 end
 end
 
-% =========================================================================
 function prog = matle(prog, EXPR, slk)
 % EXPR <= -slk I  as a matrix SOS (constant multiplier: plain LMI).
 nn = size(EXPR,1);
@@ -454,17 +362,96 @@ if isempty(B); B = X; return; end
 B = [ B, zeros(a,c) ; zeros(c,a), X ];
 end
 
-function sys = fill_defaults(sys, n, mu)
-if ~isfield(sys,'Ac')||isempty(sys.Ac);  sys.Ac = zeros(n,n,0); end
-if ~isfield(sys,'Bc')||isempty(sys.Bc)||size(sys.Bc,3)~=size(sys.Ac,3)
-    sys.Bc = zeros(n,mu,size(sys.Ac,3)); end
-if ~isfield(sys,'Jf')||isempty(sys.Jf);  sys.Jf = zeros(n,n,0); end
-if ~isfield(sys,'BJf')||isempty(sys.BJf)||size(sys.BJf,3)~=size(sys.Jf,3)
-    sys.BJf = zeros(n,mu,size(sys.Jf,3)); end
-if ~isfield(sys,'lamf')||isempty(sys.lamf); sys.lamf = ones(1,size(sys.Jf,3)); end
-if ~isfield(sys,'J')||isempty(sys.J);    sys.J = zeros(n,n,0); end
-if ~isfield(sys,'BJ')||isempty(sys.BJ)||size(sys.BJ,3)~=size(sys.J,3)
-    sys.BJ = zeros(n,mu,size(sys.J,3)); end
+function [sys,game,dwell] = check_data(sys,game,dwell)
+if ~isstruct(dwell) || ~isscalar(dwell)
+    error('mvst:game_sos:dwell','Expected a dwell-time structure.');
+end
+dwell.type = getf(dwell,'type','arbitrary');
+timer = any(strcmp(dwell.type,{'minimum','periodic','range'}));
+switch dwell.type
+    case {'periodic','minimum'}
+        validateattributes(getf(dwell,'Tbar',[]),{'numeric'},{'real','finite','scalar','positive'});
+    case 'range'
+        validateattributes(getf(dwell,'Tmin',[]),{'numeric'},{'real','finite','scalar','positive'});
+        validateattributes(getf(dwell,'Tmax',[]),{'numeric'},{'real','finite','scalar','>=',dwell.Tmin});
+    case {'arbitrary','discrete'}
+        dwell.deg = 0;
+    otherwise
+        error('mvst:game_sos:dwell','Unsupported dwell-time type.');
+end
+validateattributes(getf(dwell,'deg',2*timer),{'numeric'},{'real','scalar','integer','nonnegative','finite'});
+validateattributes(getf(dwell,'alpha',0),{'numeric'},{'real','scalar','nonnegative','finite'});
+if strcmp(dwell.type,'discrete') && getf(dwell,'alpha',0)~=0
+    error('mvst:game_sos:unsupported','A flow shift does not apply to a discrete transition.');
+end
+for data = {sys,game}
+    for key = {'Dwc','Bwc','Dw','Bd','Bdf','Jw','BwJ','BwJf','BwJc','F', ...
+            'DJ','DJw','DJu','CJ','S','Su','Sw','Ruw','QJ','SJ','RJ','Rdc', ...
+            'Jc','lam','BuJc','modes','Pi','Pig','Ptr'}
+        v = getf(data{1},key{1},[]);
+        if ~isempty(v) && (~isnumeric(v) || any(v(:)~=0))
+            error('mvst:game_sos:unsupported','Unsupported nonzero field %s.',key{1});
+        end
+    end
+end
+n = size(sys.A0,1); mu = size(sys.Bu,2); mw = size(sys.Bw,2);
+validateattributes(sys.A0,{'numeric'},{'real','finite','size',[n n]});
+validateattributes(sys.Bu,{'numeric'},{'real','finite','size',[n mu]});
+validateattributes(sys.Bw,{'numeric'},{'real','finite','size',[n mw]});
+game.Q = getf(game,'Q',zeros(n));
+game.Ru = getf(game,'Ru',eye(mu));
+validateattributes(game.Q,{'numeric'},{'real','finite','size',[n n]});
+validateattributes(game.Ru,{'numeric'},{'real','finite','size',[mu mu]});
+[~,flag] = chol(game.Ru);
+if flag || ~issymmetric(game.Ru) || ~issymmetric(game.Q) || ...
+        min(eig(game.Q)) < -100*eps(norm(game.Q))
+    error('mvst:game_sos:weights','Q must be positive semidefinite and Ru positive definite.');
 end
 
-function v = getf(s, f, d); if isfield(s,f)&&~isempty(s.(f)); v=s.(f); else; v=d; end; end
+sys.Ac = channel(sys,'Ac',n,n);
+sys.Bc = channel(sys,'Bc',n,mu);
+if isempty(sys.Ac), sys.Ac = zeros(n,n,size(sys.Bc,3)); end
+sys.Bc = paired(sys.Bc,sys.Ac,n,mu,'Bc');
+sys.J = channel(sys,'J',n,n);
+if isempty(sys.J) && timer, sys.J = eye(n); end
+sys.BJ = paired(channel(sys,'BJ',n,mu),sys.J,n,mu,'BJ');
+% A constant certificate is unchanged by an uncontrolled identity reset.
+% Its jump inequality holds with equality for every Y.
+if timer && getf(dwell,'deg',2)==0 && isequal(sys.J,eye(n)) && ~any(sys.BJ(:))
+    sys.J=zeros(n,n,0); sys.BJ=zeros(n,mu,0);
+end
+sys.Jf = channel(sys,'Jf',n,n);
+sys.BJf = paired(channel(sys,'BJf',n,mu),sys.Jf,n,mu,'BJf');
+pf = size(sys.Jf,3);
+rates = getf(sys,'lamf',ones(1,pf));
+if ~isnumeric(rates) || ~isreal(rates) || (pf>0 && ~isvector(rates)) || ...
+        numel(rates)~=pf || ~all(isfinite(rates(:))) || any(rates(:)<0)
+    error('mvst:game_sos:rates','Specify one nonnegative finite rate per Poisson reset.');
+end
+if strcmp(dwell.type,'discrete') && (~isempty(sys.J) || pf>0)
+    error('mvst:game_sos:unsupported','Use A0 for the discrete transition and omit jump channels.');
+end
+active = rates(:)>0;
+sys.Jf = sys.Jf(:,:,active);
+sys.BJf = sys.BJf(:,:,active);
+sys.lamf = reshape(rates(active),1,[]);
+end
+
+function X = channel(sys,name,n,m)
+X = getf(sys,name,zeros(n,m,0));
+if ~isnumeric(X) || ~isreal(X) || ndims(X)>3 || ...
+        size(X,1)~=n || size(X,2)~=m || ~all(isfinite(X(:)))
+    error('mvst:game_sos:data','Invalid channel array %s.',name);
+end
+end
+
+function B = paired(B,A,n,m,name)
+if isempty(B), B = zeros(n,m,size(A,3)); end
+if size(B,3)~=size(A,3)
+    error('mvst:game_sos:data','Unmatched channel count for %s.',name);
+end
+end
+
+function v = getf(s,f,d)
+if isfield(s,f) && ~isempty(s.(f)), v = s.(f); else, v = d; end
+end

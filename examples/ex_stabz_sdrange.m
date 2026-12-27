@@ -3,7 +3,7 @@ function result = ex_stabz_sdrange()
 % Solve the scheduled and constant-gain problems on two distinct windows.
 % Compare periodic radii on a grid. Separately verify a common quadratic
 % form over the entire interval [0.01,0.49] for the constant gains.
-% The optional output includes coefficients of both scheduled designs.
+% Evaluate the scheduled gains with scheduled.KJfun and wideScheduled.KJfun.
 gc = mvst_gemcolors(); mvst_latexdefaults();
 figdir = mvst_figdir();
 A = [0 1; 2 0.1]; B = [0; 1]; Ac = 0.2*eye(2);
@@ -130,7 +130,7 @@ assert(r.feas && r.solverInfo.numerr==0 && ...
 end
 
 function margin = verify_constant_gains(A,C,gains)
-% Numerical counterpart of the rational calculation in the book.
+% Check the polynomial coefficients for the three constant gains.
 % Use the Frobenius norm to bound the Taylor remainder uniformly.
 P = [63250 44633 14002;44633 32755 10108;14002 10108 3995];
 a = 0.01; b = 0.49; N = 20;

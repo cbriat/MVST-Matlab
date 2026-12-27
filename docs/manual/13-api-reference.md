@@ -18,20 +18,18 @@ walks the material. Each row names a public function and a short summary. To use
   built through the `mvst.System` factories (see [Systems](02-systems.md)); the
   low-level engines also accept the thin/rich structs described in
   `lib/MODEL_CONVENTION.md`.
-- **What it returns.** Every analysis or synthesis routine returns a single
-  result struct. The recurring field names follow the conventions in
-  [Result-struct conventions](#result-struct-conventions) below, so once you
-  know the pattern you can read any engine's output.
+- **What it returns.** The analysis and synthesis methods usually
+  return a result structure. See [Result-struct conventions](#result-struct-conventions).
+  Lower-level functions can return other outputs. For example,
+  `mvst_l2gain_ct` returns a scalar and `mvst_game_gamma_sd_held`
+  has three outputs.
 - **How it can fail.** Errors carry a structured identifier in the `mvst:...`
   namespace ([Error-id namespace](#error-id-namespace)); catch them by id rather
   than by message text.
 
-The two-layer surface is intentional. The object layer (`S.stability()`,
-`S.l2gain()`, `S.perf(...)`) is the release-facing API and is what the manual
-uses; the `mvst_*` engines are the computational core the object methods
-dispatch to, and stay callable directly for scripting and for the book's example
-files. Where a name below reads as a sentence fragment, it is the first physical
-help line; the continuation is in the function's own help.
+The methods `S.stability()`, `S.l2gain()`, and `S.perf(...)` call the
+corresponding `mvst_*` functions. You can also call these functions
+directly from your scripts.
 
 ### Object API (`+mvst` package)
 | Function | Summary |
@@ -39,6 +37,7 @@ help line; the continuation is in the function's own help.
 | `mvst.System` | Unified value-type wrapper for a matrix-valued dynamical system. |
 | `mvst.Options` | Solver options for the MVST package. |
 | `mvst.solvercheck` | Detect and probe the SDP / SOS toolchain on the MATLAB path. |
+| `mvst.version` | Return the toolbox version. |
 
 ### Model builders and bridges
 | Function | Summary |
@@ -62,14 +61,14 @@ help line; the continuation is in the function's own help.
 ### Stability and stabilization
 | Function | Summary |
 |---|---|
-| `mvst_stability` | Exact mean-square stability analysis for the book's system classes. |
+| `mvst_stability` | Mean-square stability analysis by system class. |
 | `mvst_stabilize` | State-feedback design by Riccati or SOS methods. |
 | `mvst_stab_sos` | SOS stability test for impulsive systems. |
 | `mvst_stab_sos_modes` | SOS stability tests for Markov jump and switched systems. |
 | `mvst_stabz_sos` | State-feedback stabilization of impulsive systems. |
 | `mvst_stabz_sd_range` | Aperiodic (range) sampled-data refresh-gain synthesis for a held-input matrix-valued plant, as a matrix sum-of-squares program in the timer. |
 | `mvst_stab_critical` | Critical parameter value on the mean-square stability margin. |
-| `mvst_stab_delay` | Delay-independent stability of matrix-valued (and positive) time-delay systems (Chapter "Stability", Section sec:stab:delay, and Chapter "Linear Positive Systems", prop:pos:classncs). |
+| `mvst_stab_delay` | Delay-independent stability tests for matrix-valued and positive time-delay systems. |
 
 ### Optimal control (Riccati and SOS)
 | Function | Summary |
@@ -106,7 +105,7 @@ help line; the continuation is in the function's own help.
 | `mvst_l2gain` | L2-gain estimate with the method selected by system class. |
 | `mvst_l2gain_ct` | Continuous-time L2-gain (H-infinity norm) by bisection. |
 | `mvst_l2gain_ct_mjls` | Finite-horizon estimate of the coupled mean-square gain. |
-| `mvst_l2gain_dt` | Discrete-time L2-gain (H-infinity norm) by exact bisection. |
+| `mvst_l2gain_dt` | Discrete-time L2-gain by bisection. |
 | `mvst_l2gain_dt_mjls` | Coupled mean-square l2-gain of a discrete-time MJLS. |
 | `mvst_l2gain_ct_dwell` | Dwell-time-certified L2-gain bound, switched system. |
 | `mvst_l2gain_ct_poisson` | Finite-horizon gain estimate with Poisson jumps. |
@@ -120,7 +119,7 @@ help line; the continuation is in the function's own help.
 | `mvst_passivity` | Routed passivity analysis with indices (exact CT test by default). |
 | `mvst_hinfnorm` | H-infinity norm / (mean-square) L2-gain with a uniform result. |
 | `mvst_isp_margin_ct` | Input-strict-passivity index of a (stochastic) LTI flow. |
-| `mvst_kyp` | Operator-domain Kalman-Yakubovich-Popov engine for matrix-valued dissipativity (Chapter "Dissipativity", Section sec:diss:kyp): the general KYP lemma for an arbitrary-sign supply matrix M, in continuous time, discrete time, and the hybrid (periodic impulsive) setting. |
+| `mvst_kyp` | Kalman-Yakubovich-Popov tests for general quadratic supplies in continuous time, discrete time, and periodic impulsive systems. |
 | `mvst_qsr_supply` | Validate and unpack a quadratic (Q,S,R) supply contract. |
 | `mvst_dissyn_sos` | Dissipativity-based state-feedback synthesis. |
 | `mvst_dissyn_sos_selftest` | Closed-loop tests of dissipativity-based synthesis. |
@@ -128,23 +127,25 @@ help line; the continuation is in the function's own help.
 | `mvst_game_gamma` | Class-dispatched H-infinity game level (thin router). |
 | `mvst_game_gamma_ct` | Numerical level of the continuous-time game. |
 | `mvst_game_gamma_ct_mjls` | Coupled game estimate over a finite horizon. |
-| `mvst_game_gamma_ct_dwell` | Certified achievable H-infinity level, switched. |
+| `mvst_game_gamma_ct_dwell` | Numerical estimate of an achievable game level for switched systems. |
 | `mvst_game_gamma_ct_poisson` | Finite-horizon estimate for Poisson games. |
 | `mvst_game_dre_ct` | Backward game (HJI) differential Riccati, continuous time. |
 | `mvst_game_dre_ct_poisson` | Backward game (HJI) Riccati for GBM+Poisson systems. |
-| `mvst_game_average` | Infinite-horizon average (ergodic) zero-sum game value (Chapter "Game", th:game:AC:finite / th:game:AC:suff, cor:game:AC:equiv). |
-| `mvst_game_mixed` | Infinite-horizon mixed H2/H-infinity design as a two-player nonzero-sum Nash game (Chapter "Game", prop:game:mixed:verify, eq:game:mixed:GRE). |
-| `mvst_game_nash` | Infinite-horizon N-player Nash equilibrium via the coupled I-GRE system (Chapter "Game", prop:game:nash:verify, eq:game:nash:GRE). |
+| `mvst_game_average` | Average cost of an infinite-horizon zero-sum game. |
+| `mvst_game_mixed` | Mixed H2/H-infinity design via a two-player nonzero-sum Nash game. |
+| `mvst_game_nash` | Coupled Riccati equations for an infinite-horizon N-player Nash equilibrium. |
 | `mvst_game_sd_held` | Periodic HJI-GRE of the held-input sampled-data game. |
 | `mvst_game_gamma_sd_held` | Estimate the stabilizing level of the held-input game. |
 | `mvst_game_sos` | SOS conditions for state-feedback zero-sum games. |
-| `mvst_game_sos_selftest` | Validation of MVST_GAME_SOS against exact ground truth. |
+| `mvst_game_sos_selftest` | Numerical comparisons for the SOS game solver. |
 
 ### Further performance measures
 | Function | Summary |
 |---|---|
 | `mvst_perf` | Performance measures for matrix-valued systems. |
-| `mvst_perf_dwell` | Dwell-time and deterministic-peak backends for MVST_PERF (Chapter "Further Performance Measures"). |
+| `mvst_perf_dwell` | Dwell-time and deterministic peak calculations for performance analysis. |
+| `mvst_perf_inputs` | Check the input data for the Gramian and dwell-time routines. |
+| `mvst_perf_check` | Check solver status and the performance inequalities. |
 
 ### Positive systems (copositive LP)
 | Function | Summary |
@@ -155,9 +156,9 @@ help line; the continuation is in the function's own help.
 | `mvst_pos_supply` | Copositive dissipativity tests for linear supply rates. |
 | `mvst_pos_lp` | Internal LINPROG wrapper for the positive-systems LP family. |
 | `mvst_pos_gain_sos` | Timer-dependent copositive-SOS induced-gain programs for positive impulsive / switched systems (minimum and range dwell-time), the timer-dependent branch of MVST_POS_GAIN. |
-| `mvst_pos_ms` | Second-moment (mean-square) certificates for STOCHASTIC positive systems (Chapter "Linear Positive Systems", stochastic layer): the covariance-level SDP certificates that see the Brownian and Poisson noise, which the mean-level copositive-LP layer (MVST_POS_STABILITY / _GAIN) is blind to. |
+| `mvst_pos_ms` | Second-moment certificates for stochastic positive systems with Brownian noise or Poisson resets. |
 | `mvst_pos_ms_dwell` | Timer-dependent (minimum / range dwell-time) second-moment certificates for stochastic positive systems, the SOS-timer backend of MVST_POS_MS. |
-| `mvst_pos_oc` | Linear-cost optimal control of linear positive systems by the copositive costate programs of Chapter "Linear Positive Systems" (Section sec:pos:oc). |
+| `mvst_pos_oc` | Linear-cost optimal control of positive systems by copositive costate programs. |
 | `mvst_pos_stabilize_sos` | Timer-dependent copositive-SOS state-feedback synthesis for positive impulsive systems under constant / minimum / range dwell-time, the timer-dependent branch of MVST_POS_STABILIZE. |
 
 ### Simulation
@@ -192,7 +193,7 @@ helpers live in `bookutil/` and are used by the example scripts only.
 | `mvst_texdata` | Writer for LaTeX data macros (gains, costs, systems). |
 | `mvst_fmtmat` | Format a numeric matrix as a LaTeX bmatrix string. |
 | `mvst_stabfig` | Standard open-vs-closed stabilization figures. |
-| `mvst_stabtable` | Emit one row of the Stabilization-chapter summary table. |
+| `mvst_stabtable` | Write one row of the stabilization summary table. |
 | `mvst_runscripts` | Run a list of example scripts with a fresh workspace each. |
 
 ## Result-struct conventions
@@ -213,8 +214,9 @@ The fields below occur in several result structures.
   weight).
 - **`res.margin`**: the achieved strict-inequality slack of a certificate (the
   smallest row slack; positive certifies the strict inequalities).
-- **`res.cost`**: the optimal value of an optimal-control problem
-  (`mvst_solve_*`), with the associated `res.P` / `res.P0` matrices.
+- **`res.cost`** gives the total cost for `mvst_solve_finite` and
+  `mvst_solve_infinite`. The average cost rate is `res.rho` in
+  `mvst_solve_average`. In `mvst_oc_sos`, `res.cost` is a structure.
 - **`res.class`** / **`res.method`** / **`res.measure`**: the resolved dispatch
   tag (which system class or which measure was actually computed), useful when
   the class was inferred rather than passed explicitly.
@@ -263,13 +265,12 @@ runs the SOSTOOLS-based engines without any SDP solver (see
 solver surfaces as `mvst:pos:noOptimToolbox`; a missing SDP backend surfaces from
 the SOS routine's solver call.
 
-**An analysis returns `stable=0` or a synthesis returns `feas=0`.** This is a
-result, not an error: the certificate does not exist for the given data. Check
-that the model matches the class (a Metzler drift for the positive family, a
-Hurwitz drift for the continuous-time Gramian measures), and that any dwell-time
-is on the feasible side of its threshold. The dwell-time routines expose
-`opts.threshold` to bisect the feasibility boundary and return it in
-`res.Tstar`, which tells you how far the data is from feasibility.
+**An analysis returns `stable=0` or a synthesis returns `feas=0`.**
+Check which test the routine used and inspect its numerical diagnostics.
+Failure of a sufficient condition alone does not establish instability or
+rule out a stabilizing controller. Check the model class, dwell-time
+data, and solver tolerances. For an SOS test, the chosen polynomial
+degree can also affect feasibility.
 
 **Tolerance knobs.** The copositive LPs take `opts.margin` (the strict-inequality
 slack) and `opts.pmin` (the lower bound normalizing the positive certificate);

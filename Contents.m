@@ -1,8 +1,8 @@
 % Matrix-Valued Systems Toolbox (MVST)
-% Version 1.0.0-rc1
+% Version 1.0.0-rc2
 %
 % Setup and diagnostics
-%   mvst_setup        - Put the library on the path and run the solver doctor.
+%   mvst_setup        - Put the library on the path and check the solvers.
 %   mvst.version      - Toolbox version string.
 %   mvst.solvercheck  - Report which SDP / SOS backends resolve and solve.
 %   mvst.Options      - Solver and algorithm options.
@@ -22,7 +22,7 @@
 %   mvst_stab_delay             - Delay-independent stability of matrix-valued (and positive) time-delay systems.
 %   mvst_stab_sos               - Generic SOSTOOLS stability-ANALYSIS test for linear impulsive Hermitian matrix-valued systems.
 %   mvst_stab_sos_modes         - SOS stability tests for Markov jump and switched systems.
-%   mvst_stability              - Exact mean-square stability analysis for the book's system classes.
+%   mvst_stability              - Exact mean-square stability analysis for the supported system classes.
 %   mvst_stabilize              - State-feedback design by Riccati or SOS methods.
 %   mvst_stabz_sd_range         - Aperiodic (range) sampled-data refresh-gain synthesis for a held-input matrix-valued plant.
 %   mvst_stabz_sos              - Generic SOSTOOLS state-feedback stabilization synthesis for linear impulsive Hermitian matrix-valued systems.
@@ -85,7 +85,9 @@
 %
 % Further performance measures
 %   mvst_perf                   - Generic performance-analysis dispatcher.
-%   mvst_perf_dwell             - Dwell-time and deterministic-peak backends for MVST_PERF.
+%   mvst_perf_dwell             - Dwell-time and deterministic peak calculations.
+%   mvst_perf_inputs            - Check the input data for the Gramian and dwell-time routines.
+%   mvst_perf_check             - Check solver status and the performance inequalities.
 %
 % Linear positive systems
 %   mvst_pos_gain               - Class-dispatched induced-gain copositive programs for linear positive systems.

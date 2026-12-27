@@ -3,7 +3,30 @@
 All notable changes to the Matrix-Valued Systems Toolbox (MVST) are documented
 here. The project follows [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.0-rc2 (release candidate)
+
+- Make installation instructions, examples and the user manual independent of the monograph.
+- Distinguish an unsuccessful numerical test from a proof of infeasibility.
+  Specify which routines return structures, scalar values or several outputs.
+- Distinguish estimates of critical sampling periods from admissible periods.
+  Report the spectral radius at the rounded values in the sampling examples.
+
+- Correct the discrete optimal-control inequalities and the costs of
+  the recovered controllers for single-mode and Markov systems.
+  Pair a missing state diffusion with the supplied input diffusion.
+  Reject inconsistent reset and noise channel counts.
+  Use the transition matrix P for discrete-time coupling. On solver
+  failure return empty gains and NaN costs. Compute cost.riccati
+  from the optional coupled Riccati solution when requested and
+  return NaN otherwise.
+- Correct the discrete game inequalities. Check the original matrix
+  inequalities before returning a gain. Use KJfun and Kffun when the
+  reset gains depend on the timer.
+- Evaluate the positive-system costate in physical time. Allow singular
+  drift matrices in the finite and periodic calculations.
+- Recover the dynamic output-feedback controller at the actual reset
+  time for range dwell-time. Use AcJfun and CcJfun in this case.
+  Freeze the controller after the minimum dwell-time.
 
 - Preserve Bwc, Du, Jw, DJu and DJw when importing a single mode
   with mvst.System.fromstruct. Pass the object directly from S.dissyn

@@ -4,8 +4,7 @@
 
 This chapter covers the Riccati and LMI methods for state-feedback
 stabilization implemented in `mvst_stabilize` and `mvst_stabz_sos`.
-It corresponds to the companion monograph chapter
-**Stabilization**.
+
 
 The example in Section 4.3 illustrates how multiplicative noise in the
 input channel can prevent mean-square stabilization.
@@ -23,7 +22,7 @@ and channels into closed-loop coefficients
 
 $$A_{\mathrm{cl}}=A+BK,\qquad A_{l,\mathrm{cl}}=A_l+B_l K,$$
 
-so the closed-loop second moment $X=\mathbb{E}[x x^{*}]$ obeys the covariance ODE
+so the closed-loop second moment $X=\mathbb{E}[x x^{*}]$ satisfies
 
 $$\dot X=\operatorname{He}\big(A_{\mathrm{cl}}X\big)+\sum_{l=1}^{q}A_{l,\mathrm{cl}} X A_{l,\mathrm{cl}}^{*}=\mathcal{F}_{\mathrm{cl}}(X),$$
 
@@ -112,7 +111,7 @@ I-GRE over one sampling interval.
 
 ### Convexified dwell-time synthesis
 
-The Riccati route gives a single constant gain. Under a dwell-time constraint the
+For a single time-invariant diffusion, the algebraic Riccati equation gives a constant gain. Under a dwell-time constraint the
 gain is allowed to depend on the timer $\tau=t-t_k$, and the synthesis is made
 convex by a linearizing change of variables. The closed-loop timer-dependent
 DLMI in a Lyapunov matrix $P(\tau)$ is bilinear in $(P,K)$, so one works with the
@@ -120,25 +119,30 @@ DLMI in a Lyapunov matrix $P(\tau)$ is bilinear in $(P,K)$, so one works with th
 
 $$Y(\tau)=P(\tau)^{-1}\succ0,\qquad U(\tau)=K(\tau) Y(\tau),$$
 
-which turns the closed-loop condition into an LMI/SOS in $(Y,U)$: schematically,
-for the flow part,
+where $Y$ and $U$ depend on the timer. For the real diffusion above,
+a sufficient flow inequality at rate $\alpha$ is
 
-$$-\dot Y(\tau)+\operatorname{He}\big(A Y(\tau)+B U(\tau)\big)+\Xi\big(Y,U\big)\preceq0,$$
+$$
+\begin{bmatrix}
+-\dot Y+\operatorname{He}(AY+BU)+\alpha Y & L^\top\\
+L & -I_q\otimes Y
+\end{bmatrix}\prec0,
+\qquad
+L=\begin{bmatrix}A_1Y+B_1U\\\vdots\\A_qY+B_qU\end{bmatrix}.
+$$
 
-where $\Xi$ collects the diffusion channels via a Schur complement, together with
-a jump condition linking $Y(0)$ and $Y(\bar T)$ through the reset. The gain is
-recovered as $K(\tau)=U(\tau)Y(\tau)^{-1}$. Seeking polynomial $Y(\tau)$,
-$U(\tau)$ and enforcing the inequalities as matrix sum-of-squares in $\tau$ (as
-in [Stability](03-stability.md)) makes the search finite. This is what
-`mvst_stabz_sos` solves, returning the timer-dependent gain as a function handle.
+Taking the Schur complement and multiplying on both sides by $P$
+gives the Lyapunov inequality for the closed loop. A separate
+jump inequality relates the value of $Y$ before a reset to $Y(0)$.
+The routine `mvst_stabz_sos` uses polynomial matrices $Y$ and $U$
+and returns a function for evaluating $K(\tau)=U(\tau)Y(\tau)^{-1}$.
 
-For deeper theory (existence, the maximal solution, dwell-time necessity) see the
-companion monograph.
-
-## Exact synthesis: `S.stabilize`
+## Riccati synthesis: `S.stabilize`
 
 For the Riccati methods below, `S.stabilize` computes a state-feedback
 gain and tests the stability of the closed loop. Check `res.check.stable`.
+For a switched system the test concerns one periodic schedule,
+with equal dwell-times and the modes in index order.
 The method uses the following routines.
 
 - `ct`: a single stochastic algebraic Riccati (`mvst_care_ct`);
@@ -183,7 +187,8 @@ $$
 The direct call to `mvst_igre_periodic_sd` accepts `opts.J` and `opts.S`
 for the state reset and the cross weight. Their defaults are the identity
 and zero, respectively. With `S.stabilize()` the two matrices come from
-the model. Check `res.info.converged` for convergence of the iteration.
+the model. This method requires a single uncontrolled state reset
+and excludes spontaneous jumps. Check `res.info.converged` for convergence of the iteration.
 The field `res.check.stable` reports the separate stability test on the
 augmented system. Its margin is the logarithm of the spectral radius.
 
@@ -346,11 +351,12 @@ For timer-dependent designs the numerical checks use the Bernstein
 coefficients of the matrix polynomials on successive subintervals.
 The Riccati examples above require only base MATLAB.
 
-In `ex_stabz_sd_sos`, the gain printed to three decimal places
-stabilizes the system at the target period 0.800 and at the tested
-period 0.979. Rounding the estimated stability boundary to 0.980
-would give an unstable closed loop. Each test concerns a fixed
-period.
+In `ex_stabz_sd_sos` the rounded gain $K=[-0.845\quad -2.050]$
+yields state transition matrices with spectral radii $0.63323$,
+$0.99833$ and $1.00103$ at periods $0.800$, $0.979$ and $0.980$,
+respectively. Hence rounding the estimated stability boundary to
+$0.980$ would give an unstable closed loop. Each test concerns
+one fixed period.
 
 ## Aperiodic sampled-data refresh gains
 
@@ -359,10 +365,18 @@ period.
 `res = mvst_stabz_sd_range(plant, opts)` designs the refresh gain of a
 held-input sampled-data plant whose sampling period is only known to lie in a
 window `[Tmin, Tmax]`, as a matrix sum-of-squares program in the timer.
-`opts.mode` is `'scheduled'` (a period-dependent gain `K_J(theta)`), `'constant'`
-(a schedule-free gain), or `'slack'` (a constant gain with a period-dependent
-certificate, less conservative than `'constant'`); `opts.deg` is the certificate
-degree. For a deterministic plant, supply `A` and `Bu`.
+At a sample, the gain acts on the state and the previous held input,
+
+$$u(t_k^+)=K_J(\theta)\begin{bmatrix}x(t_k^-)\\u(t_k^-)\end{bmatrix},
+\qquad \theta=t_k-t_{k-1}.$$
+
+With `opts.mode = 'scheduled'`, the gain can depend on the elapsed
+period. Both `'constant'` and `'slack'` give a constant gain.
+The former freezes the certificate at `Tmin` and, when `Tmax > Tmin`,
+imposes a flow inequality with zero timer derivative there.
+The latter uses an auxiliary matrix and allows the certificate
+to vary up to `Tmax`. Set its polynomial degree with `opts.deg`.
+For a deterministic plant, supply `A` and `Bu`.
 For $q$ Brownian motions, also supply `Ac` and `Bc` of respective
 sizes $n\times n\times q$ and $n\times m\times q$. The two matrices
 on page $l$ correspond to the same Brownian motion. For input diffusion

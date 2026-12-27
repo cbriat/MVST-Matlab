@@ -1,13 +1,7 @@
 function res = mvst_dof_sos(sys, dwell, opts)
-%MVST_DOF_SOS  Generic SOSTOOLS timer-dependent output-feedback bracket
-%  SYNTHESIS for the scalar dwell-time output-feedback problem of the Dynamic
-%  Output Feedback chapter, with controller reconstruction.  Each DOF example
-%  formats the plant into SYS, picks a dwell-time regime in DWELL, and this
-%  function searches (SOSTOOLS + SeDuMi, polynomial pvar mode) for the
-%  polynomial certificate corners X(tau), Y(tau) and the transformed controller
-%  data (flow: Chat,Ahat,Bhat,Dhat; jump: ChatJ,AhatJ,BhatJ,DhatJ), enforcing
-%  on the WHOLE dwell interval the convex sufficient bracket of Theorem
-%  th:dof:dwell and Proposition prop:dof:bracket:
+%MVST_DOF_SOS  Timer-dependent dynamic output feedback for a scalar plant.
+%  The program uses a sufficient condition for mean-square stability.
+%  The transformed controller has polynomial coefficients in the timer.
 %
 %    flow:  [ Psi_f(tau)   L(tau)^*                 ]  <= -alpha I,
 %           [ L(tau)      -(2 mu I - mu^2 Y(tau))   ]
@@ -15,18 +9,15 @@ function res = mvst_dof_sos(sys, dwell, opts)
 %           [  Xi_J            -Omega(X^+,Y^+)      ]
 %    coupling: Omega(X(tau),Y(tau)) = [X I; I Y] >= eps I,
 %
-%  for three dwell-time regimes (Theorem th:dof:dwell (b),(c),(d)):
+%  for three dwell-time regimes:
 %    periodic  Delta_k = T       : flow on [0,T],   jump at tau=T;
 %    minimum   Delta_k >= T       : + frozen-tail flow Psi_f(T)|_{Xdot=Ydot=0};
 %    range     Delta_k in [Tm,TM] : flow on [0,TM], jump for theta in [Tm,TM].
 %
-%  Everything is polynomial in the timer (no inverse Y(tau)^{-1}); the interval
-%  constraints are matrix Positivstellensatz certificates (an SOS-matrix
-%  multiplier times tau(T-tau), no gridding).  After a feasible solve the actual
-%  controller K(tau)=(A_c,B_c,C_c,D_c) is reconstructed by the change of
-%  variables (Lemma lem:dof:recovery), with the derivative correction
-%  Ahat -> Ahat + Y*Xdot applied first.  SOSTOOLS runs in pvar mode: the
-%  symbolic engine crashes on the larger jump matrix, the pvar backend does not.
+%  The plant drift and controller freeze after T in the minimum
+%  dwell-time case. The frozen flow uses zero timer derivatives.
+%  In the range case evaluate K.AcJfun(t) and K.CcJfun(t) at the
+%  elapsed time of the reset. K.AcJ and K.CcJ are then empty.
 %
 %  SYS fields (scalar plant; one state-multiplicative flow channel, one reset):
 %    .a0,.a1   flow drift A0(tau) = a0 + a1 tau (timer-affine, may be unstable)
@@ -38,8 +29,8 @@ function res = mvst_dof_sos(sys, dwell, opts)
 %
 %  DWELL:
 %    .type  'periodic' | 'minimum' | 'range'
-%    .T     dwell length (periodic, minimum; also the reset instant)
-%    .Tmin,.Tmax  dwell bounds (range)
+%    .T     period, or minimum dwell-time and timer limit
+%    .Tmin,.Tmax  dwell-time bounds (0 < Tmin < Tmax, use periodic for equality)
 %    .deg   timer polynomial degree (default 2)
 %
 %  OPTS (struct or MVST.OPTIONS, optional; normalized by MVST_OPTS):
@@ -47,12 +38,14 @@ function res = mvst_dof_sos(sys, dwell, opts)
 %    .eps    coupling slack         (default 1e-3)
 %    .solver SDP backend 'sedumi' (default) | 'sdpt3' | 'mosek'
 %
-%  RES: .feas, .info (SeDuMi info), .maxM, .minOm (interval verification of the
+%  RES: .feas, .info (SeDuMi info), .maxM, .minOm (150-point grid check of the
 %       solved certificate over [0,Tflow]), .Mf/@(tau) flow bracket, .Omf/@(tau)
 %       coupling, .Xf/@(tau) X, .Yf/@(tau) Y, .ctrl (solved transformed
 %       controller polynomials Ahat,Bhat,Chat,Dhat + jump AhatJ,BhatJ,ChatJ,
 %       DhatJ), .sym (raw solved pvars), and .K (reconstructed controller
-%       A_c,B_c,C_c,D_c + jump gains AcJ,BcJ,CcJ,DcJ; empty when infeasible).
+%       A_c,B_c,C_c,D_c + jump gains AcJ,BcJ,CcJ,DcJ; empty on failure).
+%  The raw polynomials Mf, Omf, Xf and Yf use the active timer interval.
+%  The grid check excludes the reset and the frozen flow.
 
 if nargin < 3 || isempty(opts); opts = struct(); end
 opts = mvst_opts(opts);   % normalize + validate .solver ('sedumi' default)
@@ -66,7 +59,18 @@ P.d    = getf(dwell,'deg',  2);
 P.alpha= getf(opts,'alpha', 1e-3);
 P.eps  = getf(opts,'eps',   1e-3);
 solver = opts;   % normalized options (solver, reltol, verbosity) travel to the solve
-regime = dwell.type;
+regime = validatestring(dwell.type,{'periodic','minimum','range'});
+P.regime = regime;
+validateattributes(P.d,{'numeric'},{'scalar','real','finite','integer','nonnegative'});
+for field = {'eps','alpha'}
+    validateattributes(P.(field{1}),{'numeric'},{'real','finite','scalar','positive'});
+end
+if strcmp(regime,'range')
+    validateattributes(P.Tmin,{'numeric'},{'real','finite','scalar','positive'});
+    validateattributes(P.Tmax,{'numeric'},{'real','finite','scalar','>',P.Tmin});
+else
+    validateattributes(P.T,{'numeric'},{'real','finite','scalar','positive'});
+end
 
 out = solveDwell(regime, P, solver);
 
@@ -74,6 +78,11 @@ res.feas  = out.solved;
 res.info  = out.info;
 res.maxM  = out.maxM;
 res.minOm = out.minOm;
+if ~res.feas
+    res.Mf=[]; res.Omf=[]; res.Xf=[]; res.Yf=[];
+    res.sym=[]; res.ctrl=[]; res.K=[];
+    return
+end
 res.Mf    = out.Mf;
 res.Omf   = out.Omf;
 res.Xf    = out.Xf;
@@ -85,11 +94,7 @@ res.ctrl  = struct('Ahat',out.sym.Ah,'Bhat',out.sym.Bh, ...
                    'ChatJ',out.sym.ChJ,'DhatJ',out.sym.DhJ);
 
 % ---- controller reconstruction (only meaningful once feasible) ----
-if out.solved
-    res.K = reconstruct(out, P);
-else
-    res.K = [];
-end
+res.K = reconstruct(out, P);
 end
 
 % =========================================================================
@@ -152,8 +157,9 @@ end
 
 opt = mvst_sosopts(solver);
 [prog, info] = mvst_sossolve(prog, opt);
-out.solved = (info.pinf==0 && info.dinf==0 && info.numerr<2);
 out.info = info;
+out.solved = false; out.maxM = NaN; out.minOm = NaN;
+if ~mvst_sos_solution_available(prog,info), return; end
 
 % ---- recover solved polynomials + interval verification ----
 S = @(v) sosgetsol(prog, v);
@@ -172,6 +178,7 @@ out.Yf  = @(t) evalp(Ys, tau, t);
 tt = linspace(0, Tflow, 150);
 out.maxM  = max(arrayfun(@(t) max(real(eig(out.Mf(t)))),  tt));
 out.minOm = min(arrayfun(@(t) min(real(eig(out.Omf(t)))), tt));
+out.solved = out.maxM < 0 && out.minOm > 0;
 end
 
 % =========================================================================
@@ -183,21 +190,44 @@ s = out.sym; tau = s.tau;
 ev = @(p,t) evalp(p, tau, t);
 Dc = ev(s.Dh,0);
 Xdp = diff(s.X, tau);
-Xf=@(t) ev(s.X,t); Yf=@(t) ev(s.Y,t); Chf=@(t) ev(s.Ch,t); Ahf=@(t) ev(s.Ah,t);
-Xdf=@(t) ev(Xdp,t); Bhc = ev(s.Bh,0);
+if strcmp(P.regime,'minimum')
+    timer = @(t) min(t,P.T);
+    Xdf = @(t) (t<P.T).*ev(Xdp,timer(t));
+else
+    timer = @(t) t;
+    Xdf = @(t) ev(Xdp,t);
+end
+Xf=@(t) ev(s.X,timer(t)); Yf=@(t) ev(s.Y,timer(t));
+Chf=@(t) ev(s.Ch,timer(t)); Ahf=@(t) ev(s.Ah,timer(t));
+ Bhc = ev(s.Bh,0);
 N  = @(t) 1 - Yf(t).*Xf(t);
 Cc = @(t) Chf(t) - Dc.*P.Cy.*Xf(t);
 Bc = @(t) (Bhc - Yf(t).*P.B0.*Dc)./N(t);
 Ac = @(t) (Ahf(t) + Yf(t).*Xdf(t) - N(t).*Bc(t).*P.Cy.*Xf(t) ...
-           - Yf(t).*P.B0.*Cc(t) - Yf(t).*(P.a0+P.a1.*t+P.B0.*Dc.*P.Cy).*Xf(t))./N(t);
+           - Yf(t).*P.B0.*Cc(t) - Yf(t).*(P.a0+P.a1.*timer(t)+P.B0.*Dc.*P.Cy).*Xf(t))./N(t);
 K = struct('tau',tau,'Dc',Dc,'Cc',Cc,'Bc',Bc,'Ac',Ac);
-% jump gains at the reset (F,G,H)=(J0,BJ,CJ), X^-=X(T), X^+=X(0)
-X0=Xf(0); Y0=Yf(0); XT=Xf(P.T); Np=1-Y0*X0;
-K.DcJ = ev(s.DhJ,0);
-K.CcJ = ev(s.ChJ,0) - K.DcJ*P.CJ*XT;
-K.BcJ = (ev(s.BhJ,0) - Y0*P.BJ*K.DcJ)/Np;
-K.AcJ = (ev(s.AhJ,0) - Np*K.BcJ*P.CJ*XT - Y0*P.BJ*K.CcJ ...
-         - Y0*(P.J0+P.BJ*K.DcJ*P.CJ)*XT)/Np;
+% The pre-jump value is X(theta). The post-jump value is X(0).
+Y0=Yf(0); Np=1-Y0*Xf(0);
+DcJ=ev(s.DhJ,0); BcJ=(ev(s.BhJ,0)-Y0*P.BJ*DcJ)/Np;
+ChJ=ev(s.ChJ,0); AhJ=ev(s.AhJ,0);
+CcJ=@(x) ChJ-DcJ*P.CJ*x;
+AcJ=@(x) (AhJ-Np*BcJ*P.CJ*x-Y0*P.BJ*CcJ(x)-Y0*(P.J0+P.BJ*DcJ*P.CJ)*x)/Np;
+K.DcJ=DcJ; K.BcJ=BcJ;
+if strcmp(P.regime,'range')
+    before=@(t) Xf(reset_time(t,P.Tmin,P.Tmax));
+    K.AcJ=[]; K.CcJ=[];
+    K.AcJfun=@(t) AcJ(before(t));
+    K.CcJfun=@(t) CcJ(before(t));
+else
+    K.AcJ=AcJ(Xf(P.T)); K.CcJ=CcJ(Xf(P.T));
+    K.AcJfun=[]; K.CcJfun=[];
+end
+end
+
+function t = reset_time(t,lo,hi)
+if ~isnumeric(t) || ~isscalar(t) || ~isreal(t) || ~isfinite(t) || t<lo || t>hi
+    error('mvst:dof:timer','Reset time outside the dwell-time interval.');
+end
 end
 
 % =========================================================================

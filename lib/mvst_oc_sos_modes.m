@@ -1,27 +1,34 @@
 function res = mvst_oc_sos_modes(sys, cost, dwell, opts)
-%MVST_OC_SOS_MODES  Optimal control by the dual (storage-function) SOS/LMI
-%  program for a COUPLED Markov-jump system, the multi-mode counterpart of
-%  MVST_OC_SOS.  One SOS program over the mode certificates {P_i} solves all
-%  modes at once: the coupled dual LMI of the Markov-jump case (I-GRE example
-%  eq:ex:mjls:riccati, infinite-horizon dual LMI th:IMP:LQ:inf:LMI /
-%  eq:IMP:LQ:LMI:inf) couples the flow operators across modes through the
-%  generator term  sum_j pi_ij P_j  added to the (1,1) block of each C_Z:
+%MVST_OC_SOS_MODES  Storage inequalities for Markov jump systems.
+%  In continuous time use the flow matrix of MVST_OC_SOS in mode i
+%  with sum_j Pi(i,j) P_j added to the state block. The objective
+%  maximizes sum_i trace(P_i X0_i). In discrete time define
 %
-%     max_{P_1..P_N}  sum_i <P_i,X0_i>
-%     s.t.  C_Z^i(P_i) + [sum_j pi_ij P_j , 0 ; 0 , 0] >= 0,   i = 1..N,
+%    H_i = sum_j SYS.P(i,j) P_j,
+%    F_i0 = [A_i B_i], F_il = [Ac_il Bc_il].
 %
-%  where C_Z^i is the per-mode augmented KYP / Schur matrix of MVST_OC_SOS
-%  (Definition def:IMP:GRE, Schur decomposition pf:suff:schur:flow).  SOSTOOLS
-%  poses each C_Z^i(P_i) >= 0 as [x;u]^* C_Z^i [x;u] in Sigma over z = [x;u]
-%  (pvar mode); the optimum recovers the coupled stabilizing I-GRE solution and
-%  the per-mode gains K_i = -(C_Z^i)_3^{-1}(C_Z^i)_2^* to solver accuracy.
-%  Solver: SOSTOOLS + SeDuMi.
+%  Maximize sum_i trace(P_i) subject to
+%
+%    [Q_i-P_i S_i; S_i' R_i] + sum_{l=0}^{q_i} F_il' H_i F_il >= 0.
+%
+%  The mode at the start of the step determines all coefficients.
+%  Conditional on this mode, the channel noises have zero mean and
+%  identity covariance and are independent of the past and next mode.
+%  When a stabilizing Riccati solution with positive definite input
+%  blocks exists, it gives the greatest feasible tuple. The discrete
+%  objective selects it even for modes of zero initial probability.
+%  Both costs below use the specified initial mode distribution.
+%  Verify stability and the residuals before using the feedback.
+%  Neither calculation includes additive forcing or separate resets.
 %
 %  SYS  a multi-mode system (MVST_SYSTEM):
 %    .modes  1 x N cell of thin modes (MVST_MODE): drift .A, input .B, noise
 %            .Ac/.Bc, and cost blocks .Q/.R/.S/.X0
-%    .Pi     N x N continuous-time Markov generator (rows sum to 0)
-%    .pi0    1 x N initial mode distribution (default uniform); the cost is
+%    .Pi     N x N continuous-time Markov generator (zero in discrete time)
+%    .P      N x N discrete-time transition matrix (rows sum to 1,
+%            default identity). Supply it via MVST_SYSTEM(...,'P',P).
+%    .pi0    initial probabilities (MVST_SYSTEM defaults to the first mode,
+%            missing field defaults to uniform). The reported cost is
 %            weighted  sum_i pi0_i <P_i,X0_i>
 %
 %  COST  (optional) 1 x N cell of cost structs (.Q/.R/.S/.X0) overriding the
@@ -33,17 +40,21 @@ function res = mvst_oc_sos_modes(sys, cost, dwell, opts)
 %  OPTS  (struct or MVST.OPTIONS, optional; normalized by MVST_OPTS):
 %    .solver   SDP backend 'sedumi' (default) | 'sdpt3' | 'mosek',  .fid
 %              verbosity (default 0)
-%    .riccati  also return the Gauss-Seidel coupled-I-GRE benchmark solution
+%    .riccati  continuous time only. Also return the Gauss-Seidel coupled-I-GRE benchmark solution
 %              (default false): .Pric, .Kric filled when true.
 %
+%  Optimality concerns stabilizing controls under the assumptions of
+%  the problem. A successful numerical solve alone does not establish it.
+%  If the solver returns an unacceptable status or no usable solution,
+%  P and K are empty and the costs are NaN.
 %  RES:
-%    .P     1 x N cell of certificates {P_i}  (coupled I-GRE solution)
-%    .K     1 x N cell of optimal gains {K_i}
-%    .cost  struct  .primal  = sum_i pi0_i <P_i,X0_i>   (the optimal value)
+%    .P     1 x N cell of computed certificates {P_i}
+%    .K     1 x N cell of recovered gains {K_i}
+%    .cost  struct  .primal  = sum_i pi0_i <P_i,X0_i>   (weighted value)
 %                   .dual    = sum_i trace([Q_i S_i;S_i' R_i] Z_i^*), the
 %                              mode-coupled moment (complementary-slackness) cost
-%                   .riccati = sum_i pi0_i <P_i,X0_i> read on the SOS solution
-%    .feas  clean-solve flag ;  .hist  SeDuMi solver-info struct
+%                   .riccati = cost at .Pric when requested, otherwise NaN
+%    .feas  solver status and available decision values.  .hist  solver information
 %    .Pric,.Kric  1 x N cells: Gauss-Seidel coupled-I-GRE benchmark (OPTS.riccati)
 %
 %  See also MVST_OC_SOS, MVST_CARE_CT, MVST_STAB_SOS_MODES, MVST_DISS_SOS_MODES.
@@ -52,7 +63,6 @@ if nargin < 2; cost  = []; end
 if nargin < 3 || isempty(dwell); dwell = struct('type','arbitrary'); end
 if nargin < 4; opts  = struct(); end
 if ~isfield(dwell,'type') || isempty(dwell.type); dwell.type = 'arbitrary'; end
-opts = mvst_opts(opts);   % normalize + validate .solver ('sedumi' default)
 if ~isfield(sys,'modes')
     error('mvst:oc_sos_modes:input','SYS must be a multi-mode MVST_SYSTEM struct.');
 end
@@ -60,6 +70,33 @@ end
 modes = sys.modes;  N = numel(modes);
 Pi = getf(sys,'Pi', zeros(N));
 pi0 = getf(sys,'pi0', ones(1,N)/N);
+if strcmp(dwell.type,'discrete')
+    if ~isnumeric(Pi) || ~isequal(size(Pi),[N N]) || any(Pi(:) ~= 0)
+        error('mvst:oc_sos_modes:generator','Use P for discrete time and omit Pi or set it to zero.');
+    end
+    Pi = getf(sys,'P',eye(N));
+    if ~isnumeric(Pi) || ~isreal(Pi) || ~isequal(size(Pi),[N N]) || ...
+            any(~isfinite(Pi(:))) || any(Pi(:)<0) || any(abs(sum(Pi,2)-1)>1e-12)
+        error('mvst:oc_sos_modes:transition','P must be a nonnegative row-stochastic matrix.');
+    end
+    if ~isnumeric(pi0) || ~isreal(pi0) || ~isvector(pi0) || numel(pi0)~=N || ...
+            any(~isfinite(pi0)) || any(pi0<0) || abs(sum(pi0)-1)>1e-12
+        error('mvst:oc_sos_modes:pi0','pi0 must be a probability vector.');
+    end
+    if getf(opts,'riccati',false)
+        error('mvst:oc_sos_modes:riccati','The Riccati benchmark requires continuous time.');
+    end
+elseif ~strcmp(dwell.type,'arbitrary')
+    error('mvst:oc_sos_modes:type','Expected arbitrary or discrete.');
+end
+for data = [{sys},reshape(modes,1,[])]
+    for field = {'J','BJ','Jf','BJf','lamf'}
+        if ~isempty(getf(data{1},field{1},[]))
+            error('mvst:oc_sos_modes:jumps','Separate reset data are unsupported.');
+        end
+    end
+end
+opts = mvst_opts(opts);
 n = modes{1}.n;  m = modes{1}.m;
 
 % Per-mode rich dynamics + cost blocks.
@@ -81,21 +118,31 @@ for i = 1:N
     coup = zeros(n);  for j = 1:N; coup = coup + Pi(i,j)*P{j}; end
     M = oc_kyp(P{i}, dyn{i}, cst{i}, coup, dwell.type);
     prog = sosineq(prog, V.'*M*V);
-    obj  = obj - trace(cst{i}.X0*P{i});          % maximize sum_i <P_i,X0_i>
+    if strcmp(dwell.type,'discrete')
+        obj = obj - trace(P{i});
+    else
+        obj = obj - trace(cst{i}.X0*P{i});
+    end
 end
 prog = sossetobj(prog, obj);
 o = mvst_sosopts(opts);
 o.params.fid = getf(opts,'fid',0);
 [prog, info] = mvst_sossolve(prog, o);
+if ~mvst_sos_solution_available(prog,info)
+    res.feas=false; res.hist=info; res.P=[]; res.K=[];
+    res.Pric=[]; res.Kric=[];
+    res.cost=struct('primal',NaN,'dual',NaN,'riccati',NaN);
+    return
+end
+
 
 Pc = cell(1,N);  Kc = cell(1,N);
 for i = 1:N; Pc{i} = double(sosgetsol(prog,P{i})); Pc{i} = (Pc{i}+Pc{i}.')/2; end
-primal = 0;  ric = 0;
+primal = 0;
 for i = 1:N
     coup = zeros(n);  for j = 1:N; coup = coup + Pi(i,j)*Pc{j}; end
     [~, Kc{i}] = oc_kyp(Pc{i}, dyn{i}, cst{i}, coup, dwell.type);
     primal = primal + pi0(i)*trace(cst{i}.X0*Pc{i});
-    ric    = ric    + pi0(i)*trace(cst{i}.X0*Pc{i});
 end
 % Coupled dual: mode-coupled occupation second moments on u = K_i x.
 Xocc = coupled_occupation(dyn, cst, Kc, Pi, pi0, dwell.type);
@@ -107,26 +154,32 @@ end
 
 res.P    = Pc;
 res.K    = Kc;
-res.cost = struct('primal',primal,'dual',dual,'riccati',ric);
-res.feas = (info.pinf == 0 && info.dinf == 0 && info.numerr < 2);
+res.cost = struct('primal',primal,'dual',dual,'riccati',NaN);
+res.feas = true;
 res.hist = info;
 
 if getf(opts,'riccati',false)
     [res.Pric, res.Kric] = coupled_riccati(modes, dyn, cst, Pi, dwell.type, n);
+    res.cost.riccati = 0;
+    for i=1:N
+        res.cost.riccati = res.cost.riccati + pi0(i)*trace(cst{i}.X0*res.Pric{i});
+    end
 end
 end
 
 % =========================================================================
 function [M, K, Theta] = oc_kyp(P, dyn, cst, coup, type)
 %OC_KYP  Per-mode augmented KYP / Schur matrix C_Z(P) with Markov coupling COUP
-%  added to the (1,1) block (see MVST_OC_SOS).
+%  equal to the generator term (CT) or expected next matrix (DT).
 q = size(dyn.Ac,3);  pf = size(dyn.Jf,3);
 if strcmp(type,'discrete')
-    Theta = cst.R;                 S = dyn.B0.'*P*dyn.A0 + cst.S.';
-    acc   = dyn.A0.'*P*dyn.A0 - P + cst.Q + coup;
+    H = coup;
+    Theta = cst.R + dyn.B0.'*H*dyn.B0;
+    S = dyn.B0.'*H*dyn.A0 + cst.S.';
+    acc = dyn.A0.'*H*dyn.A0 - P + cst.Q;
     for l = 1:q
         Ac = dyn.Ac(:,:,l); Bc = dyn.Bc(:,:,l);
-        Theta = Theta + Bc.'*P*Bc;  S = S + Bc.'*P*dyn.A0;  acc = acc + Ac.'*P*Ac;
+        Theta = Theta + Bc.'*H*Bc;  S = S + Bc.'*H*Ac;  acc = acc + Ac.'*H*Ac;
     end
 else
     Theta = cst.R;                 S = dyn.B0.'*P + cst.S.';
@@ -153,17 +206,25 @@ function Xocc = coupled_occupation(dyn, cst, K, Pi, pi0, type)
 %COUPLED_OCCUPATION  Mode-coupled occupation second moments {X_i} solving
 %  (CT)   Acl_i X_i + X_i Acl_i' + sum_l Acl_il X_i Acl_il'
 %             + sum_j Pi(j,i) X_j + pi0_i X0_i = 0,
-%  (DT)   Acl_i X_i Acl_i' + sum_l Acl_il X_i Acl_il' - X_i
-%             + sum_j Pi(j,i) X_j + pi0_i X0_i = 0.
+%  (DT)   X_j = pi0_j X0_j + sum_i Pi(i,j) Fcl_i(X_i),
+%  where Pi in the discrete branch is SYS.P and Fcl_i is the full
+%  closed-loop second-moment map in the source mode i.
 N = numel(dyn); n = size(dyn{1}.A0,1); nn = n*n;
 L = zeros(N*nn); rhs = zeros(N*nn,1);
 for i = 1:N
     Acl = dyn{i}.A0 + dyn{i}.B0*K{i};
+    rhs((i-1)*nn+(1:nn)) = -pi0(i)*cst{i}.X0(:);
     if strcmp(type,'discrete')
-        Di = kron(Acl, Acl) - eye(nn);
+        Di = kron(Acl, Acl);
         for l = 1:size(dyn{i}.Ac,3)
             Accl = dyn{i}.Ac(:,:,l) + dyn{i}.Bc(:,:,l)*K{i}; Di = Di + kron(Accl,Accl);
         end
+        cols = (i-1)*nn+(1:nn);
+        for j = 1:N
+            L((j-1)*nn+(1:nn),cols) = Pi(i,j)*Di;
+        end
+        L(cols,cols) = L(cols,cols) - eye(nn);
+        continue
     else
         Di = kron(eye(n),Acl) + kron(Acl,eye(n));
         for l = 1:size(dyn{i}.Ac,3)
@@ -177,7 +238,6 @@ for i = 1:N
             L((i-1)*nn+(1:nn),(j-1)*nn+(1:nn)) = Pi(j,i)*eye(nn);
         end
     end
-    rhs((i-1)*nn+(1:nn)) = -pi0(i)*cst{i}.X0(:);
 end
 x = L\rhs;  Xocc = cell(1,N);
 for i = 1:N; Xi = reshape(x((i-1)*nn+(1:nn)),n,n); Xocc{i} = (Xi+Xi.')/2; end
@@ -201,11 +261,17 @@ for it = 1:400
         for j = 1:N; if j ~= i; coupoff = coupoff + Pi(i,j)*Pc{j}; end; end
         mdi = modes{i};
         mdi.A = mdi.A + 0.5*Pi(i,i)*eye(n);
-        mdi.Q = (mdi.Q + coupoff + (mdi.Q+coupoff).')/2;
+        mdi.Q = cst{i}.Q + coupoff;
+        mdi.Q = (mdi.Q + mdi.Q.')/2;
+        mdi.R = cst{i}.R;
+        mdi.S = cst{i}.S;
         [Pc{i}, Kc{i}] = mvst_care_ct(mdi);
     end
     d = 0;  for i = 1:N; d = max(d, norm(Pc{i}-Pold{i},'fro')); end
     if d < 1e-11; break; end
+end
+if d >= 1e-11
+    error('mvst:oc_sos_modes:convergence','The Riccati iteration did not converge.');
 end
 % Report the gains with the true (undamped) mode data and full coupling.
 for i = 1:N
@@ -219,7 +285,12 @@ function dyn = to_dyn(md, n, m)
 %TO_DYN  Thin mode -> rich per-mode dynamics struct for OC_KYP.
 dyn.A0 = md.A;  dyn.B0 = md.B;
 if isfield(md,'Ac') && ~isempty(md.Ac); dyn.Ac = md.Ac; else; dyn.Ac = zeros(n,n,0); end
-if isfield(md,'Bc') && ~isempty(md.Bc) && size(md.Bc,3)==size(dyn.Ac,3)
+if isfield(md,'Bc') && ~isempty(md.Bc)
+    if isempty(dyn.Ac)
+        dyn.Ac = zeros(n,n,size(md.Bc,3));
+    elseif size(md.Bc,3) ~= size(dyn.Ac,3)
+        error('mvst:oc_sos_modes:noise','Ac and Bc must have equal channel counts.');
+    end
     dyn.Bc = md.Bc; else; dyn.Bc = zeros(n,m,size(dyn.Ac,3)); end
 dyn.Jf = zeros(n,n,0);  dyn.BJf = zeros(n,m,0);  dyn.lamf = zeros(1,0);
 end

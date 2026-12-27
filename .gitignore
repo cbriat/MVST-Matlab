@@ -1,5 +1,14 @@
 sostoolsdata_forSDPT3.mat
 thirdparty/sedumi/*.mex*
+thirdparty/sdpt3/**/*.mex*
+/figures/
+/docs/latex/mvst_manual.aux
+/docs/latex/mvst_manual.log
+/docs/latex/mvst_manual.toc
+/docs/latex/mvst_manual.out
+/docs/latex/mvst_manual.fdb_latexmk
+/docs/latex/mvst_manual.fls
+/docs/latex/mvst_manual.synctex.gz
 .DS_Store
 thirdparty/sosnosdp/docs/manual.fdb_latexmk
 thirdparty/sosnosdp/docs/manual.fls

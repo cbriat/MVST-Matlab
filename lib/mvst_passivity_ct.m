@@ -11,19 +11,13 @@ function [passive, nu] = mvst_passivity_ct(A, Bw, C, Dw)
 %   (real) eigenvalue is m(w) = min(eig(G(jw)+G(jw)')).  The returned
 %   passivity index is
 %        NU = min_w m(w),
-%   in the CONVENTION OF THE BOOK (Dissipativity chapter, Section
-%   sec:diss:passivity: ISP supply He(w'z) - nu|w|^2, i.e. G+G' >= nu I).  A
-%   POSITIVE nu certifies INPUT-STRICT passivity with index nu, a NEGATIVE nu
-%   quantifies the SHORTAGE of passivity.  PASSIVE = (nu >= -1e-7) flags
-%   (approximate) passivity.  CONVENTION CHANGE 2026-10-27: earlier versions
-%   returned nu/2 (G+G' >= 2 nu I); the value now equals MVST_ISP_MARGIN_CT and
-%   MVST_PASSIVITY.  The first output was formerly named ISP, a misnomer (it is
-%   the passivity flag, not input-strict passivity).
+%   where the minimum is over the sampled frequencies. The supply is
+%   He(w'z) - nu*||w||^2. The sampled minimum is an upper bound on the
+%   infimum over all frequencies. A positive sampled minimum alone cannot
+%   certify passivity. PASSIVE = (nu >= -1e-7) reports the grid test.
 %
-%   This is the FREQUENCY-GRID reference; MVST_PASSIVITY gives the exact
-%   (Hamiltonian) test and is the recommended entry point.
-%
-%   This is a frequency-domain certificate and uses no toolbox functions.
+%   The sweep uses base MATLAB. For the Hamiltonian test, when
+%   applicable, use MVST_PASSIVITY and check the returned method.
 %
 %   Example:
 %       [passive,nu] = mvst_passivity_ct([-1 0;0 -2], [1;1], [1 1], 0.5);

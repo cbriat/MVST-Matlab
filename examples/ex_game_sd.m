@@ -8,8 +8,7 @@
 %
 %  Estimate the stabilizing level by bisection. Check the joint second
 %  moment with both Riccati gains. This does not imply that the maximizing
-%  gain attains the value. The book gives a counterexample at the design
-%  level. Compute the gains at 1.2 times the unrounded estimate.
+%  gain attains the value. Compute the gains at 1.2 times the unrounded estimate.
 %  Figures: convergence of the finite-horizon value at a sampling instant
 %  (x-block, horizon T = N Tp) and the limiting trace tr S as a function of gamma.
 here = fileparts(mfilename('fullpath'));

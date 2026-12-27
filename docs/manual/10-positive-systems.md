@@ -2,19 +2,16 @@
 
 [Manual index](index.md) | Prev: [Dissipative synthesis](09-dissipative-synthesis.md) | Next: [Further performance measures](11-performance.md)
 
-This chapter covers the linear positive-systems family: analysis and synthesis
-by copositive linear programs. It corresponds to the **Linear Positive Systems**
-chapter of the companion monograph. Unlike the SOS layer, this family uses
-`linprog` and so needs the **Optimization Toolbox** rather than an SDP backend.
-
-The sections below are written to stand on their own: every problem is stated as
-a display before the code that solves it, so the chapter is usable without the
-book.
+We use linear copositive Lyapunov functions to study stability,
+induced gains and feedback for positive systems. The linear programs
+use `linprog` from Optimization Toolbox by default. Timer-dependent
+and second-moment certificates can also require SOSTOOLS and a
+semidefinite programming solver.
 
 ## The mathematical setting
 
 A **linear positive system** is a linear system whose state stays in the
-nonnegative orthant: if the initial state is nonnegative, every future state is
+nonnegative orthant: for nonnegative initial states and inputs, every future state is
 nonnegative. Two entrywise matrix notions organize the whole family.
 
 A square matrix $M$ is **nonnegative**, written $M \ge 0$, when all its entries
@@ -36,10 +33,9 @@ e^{A t} \ge 0 \text{ for all } t \ge 0 \iff A \text{ is Metzler},
 J x \ge 0 \text{ for all } x \ge 0 \iff J \ge 0 .
 $$
 
-So a system is positive exactly when its drift is Metzler at every time and
-every reset map is nonnegative. The discrete-time content is carried by the
-nonnegative reset $J$ and by spectral-radius conditions such as
-$\rho(J e^{A \bar T}) < 1$; there is no separate discrete state equation.
+For the autonomous system above, positivity therefore requires
+a Metzler drift and a nonnegative reset. In discrete time,
+$x(k+1)=M x(k)$ is positive if and only if $M\ge0$.
 
 ### Linear copositive Lyapunov functions
 
@@ -60,20 +56,18 @@ positive on the orthant and decreasing along the dynamics. Its existence is a
 
 ### Why linear programs replace semidefinite programs
 
-On the cone of positive semidefinite matrices the certificates are quadratic
-($V(X) = \langle P, X \rangle$) and their existence is a semidefinite program.
-On the nonnegative orthant everything collapses one level: the quadratic
-certificate becomes the **linear** functional $p^\top x$, the LMIs become linear
-inequalities, and the trace norm becomes the $1$-norm. The positive-systems
-theory is exactly the diagonal slice of the monograph's matrix-valued theory, and
-on that slice a semidefinite program becomes a linear program. That is the reason
-this family calls `linprog` and not an SDP solver.
+The functional $V(X)=\operatorname{tr}(PX)$ is linear in $X$
+and quadratic in $x$ when $X=xx^\top$. For diagonal matrices
+$X=\operatorname{diag}(x)$ and $P=\operatorname{diag}(p)$,
 
-The engines read the drift and I/O data at the top level of a flat struct
-(`sys.A` a matrix for a single mode, a cell of drifts for a multi-mode system),
-not through the `.modes` wrapper. The object method `S.pos(what, opts)` bridges a
-`mvst.System` to that contract; the examples below call the `mvst_pos_*`
-functions directly, matching the book's example scripts.
+$$
+\operatorname{tr}(PX)=p^\top x,\qquad P\succeq0\iff p\ge0.
+$$
+
+This explains why the stability test below is a linear program.
+Supply `sys.A` as a matrix for a single mode or a cell of drifts
+for several modes. The following examples call the `mvst_pos_*`
+functions directly.
 
 ## Stability: `mvst_pos_stability`
 
@@ -101,20 +95,18 @@ p=
     1.0000
 ```
 
-The solver returns $p = (3.000001, 1)^\top > 0$ (its printed values round to
-$(3,1)$), and then $A^\top p = (-10^{-6}, -1)^\top$, strictly negative
-entrywise by the LP margin $\varepsilon = 10^{-6}$, so $V(x) = 3 x_1 + x_2$
-certifies stability. With the exactly rounded $p = (3,1)^\top$ the first entry is
-$A^\top p|_1 = -3 + 3\cdot 1 = 0$, which meets the constraint only
-non-strictly; the tiny shift the solver adds is exactly that margin. The
-discrete-time analogue, selected with `opts.class = 'dt'`, tests a nonnegative
-Schur transition matrix $M$ through
+The unrounded weight $p=(3.000001,1)^\top$ satisfies
+
+$$A^\top p=(-10^{-6},-1)^\top.$$
+
+The rounded vector $(3,1)^\top$ gives zero in the first component
+and fails the strict test. In discrete time set `opts.class = 'dt'`
+and supply the nonnegative transition matrix $M$ in `sys.A`. The test is
 
 $$
 \text{find } p \ge \mathbf{1}
 \quad\text{such that}\quad
-(M^\top - I) p \le -\varepsilon \mathbf{1}
-\quad\Longleftrightarrow\quad M^\top p < p .
+(M^\top - I_n) p \le -\varepsilon \mathbf{1}.
 $$
 
 ## Dwell-time stability
@@ -176,7 +168,7 @@ e^{A_i^\top T_{\min}} p_j \le p_i - \varepsilon \mathbf{1}
 $$
 
 The two shear modes below are each Hurwitz, but $A_1 + A_2$ has an unstable
-eigenvalue, so fast switching diverges:
+eigenvalue, so sufficiently fast periodic alternation with equal dwell-times is unstable:
 
 ```matlab
 A1 = [-1 0; 3 -1]; A2 = [-1 3; 0 -1];
@@ -196,8 +188,7 @@ p2=
 ```
 
 At $T_{\min} = 2$ the program is feasible; the bisected threshold
-$\bar T^\star \approx 1.62$ is the smallest dwell-time at which the copositive LP
-stays feasible. Pass `opts.trans` (a $K \times 2$ list of ordered transitions
+$\bar T^\star \approx 1.62$ approximates the infimum of the dwell-times for which this LP is feasible. Pass `opts.trans` (a $K \times 2$ list of ordered transitions
 $[i, j]$) to restrict the admissible switches; the default is all $i \ne j$.
 
 ### Markov-jump systems
@@ -220,7 +211,7 @@ fprintf('stable=%d\n', r.stable);
 stable=1
 ```
 
-The generator couples the mode weights: unlike the switched case each mode gets
+As in the minimum dwell-time test, each mode has
 its own $p_i$, but the rows are linked through $\sum_j \pi_{ij} p_j$.
 
 ## Induced gains: `mvst_pos_gain`
@@ -270,7 +261,7 @@ L1 gain = 2.037037  gammaDC=2.037037
 ```
 
 The LP value and the closed-form DC gain agree, as they must for a positive
-system. `res.weights` returns the dual certificate $\lambda^\star$.
+system. `res.weights` returns a minimizing weight, which need not be unique. For this example it gives $\lambda^\star$.
 
 ### The Linf (peak-to-peak) gain
 
@@ -333,7 +324,7 @@ A^\top \lambda - C^\top q \le 0,
 E^\top \lambda - F^\top q - r \le 0
 $$
 
-(with two further rows $(J^\top - I)\lambda - C_d^\top q_d \le 0$ and
+(with two further rows $(J^\top - I_n)\lambda - C_d^\top q_d \le 0$ and
 $E_d^\top \lambda - F_d^\top q_d - r_d \le 0$ when a jump channel is present).
 Choosing $q = -\mathbf 1$, $r = \mathbf 1$ recovers the mass-balance
 (passivity) supply $\sigma = \mathbf 1^\top w - \mathbf 1^\top z$; choosing
@@ -361,9 +352,10 @@ is the storage weight.
 
 The goal is a state feedback $u = K x$ that makes the closed loop **both**
 positive and stable. Positivity requires the closed-loop drift $A + B_c K$ to be
-Metzler, which is bilinear in $(K, \text{certificate})$. The copositive change of
-variables $X = \mathrm{diag}(\lambda)$ with $\lambda > 0$ and $U_c = K X$
-linearizes it: $A + B_c K$ is Metzler iff $A X + B_c U_c$ has nonnegative
+Metzler. This constraint is affine in $K$, whereas
+$(A+B_cK)\lambda<0$ is bilinear in the gain and the positive vector
+$\lambda$. Set $X=\operatorname{diag}(\lambda)$ and $U_c=KX$.
+Since $X$ scales the columns by positive factors, $A + B_c K$ is Metzler iff $A X + B_c U_c$ has nonnegative
 off-diagonal entries. The design is then the linear program
 
 $$
@@ -457,7 +449,7 @@ L1 gain = 1.061947
 
 **Step 3: an above-threshold outbreak, stabilized with positivity preserved.**
 Weaken recovery so the epidemic is now unstable, and design a per-region
-intervention $u = K x$ (added removal, actuated by $B_c = I$) that returns the
+intervention $u = K x$ (added removal, actuated by $B_c=I_3$) that returns the
 system to a positive, stable regime. A stronger decrease margin `eps` is asked
 for so the controlled outbreak decays visibly:
 
@@ -477,6 +469,7 @@ gain K=
    -0.2000   -0.5000   -0.2000
    -0.4000   -0.1000   -0.6000
    -0.3000         0   -0.4000
+closed-loop Metzler offdiag min = 0.0000
 closed-loop eig = [-0.5 -0.9 -0.5]
 re-certified stable = 1
 ```
@@ -495,12 +488,9 @@ extinction; `mvst_pos_stability` re-certifies the result.
 ## Multi-mode systems and the object bridge
 
 For a switched or Markov-jump positive system, pass a cell of per-mode drifts;
-the coupled Markov-jump program additionally reads the generator `Pi`. A
-multi-mode system carrying a common reset has no home in this family and is
-refused with `mvst:System:posUnsupported` rather than being silently misrouted.
-The internal LP wrapper is `mvst_pos_lp`, and the analysis front end that
-mirrors the book's example scripts is the `S.pos(what, opts)` sugar method on a
-`mvst.System`, which routes to the `mvst_pos_*` family.
+the coupled Markov-jump program additionally reads the generator `Pi`. The object method `S.pos(what, opts)` calls the corresponding
+`mvst_pos_*` routine. For several modes with a common reset it raises
+`mvst:System:posUnsupported`. The linear programs use `mvst_pos_lp`.
 
 ## Further positive-systems engines
 
@@ -511,13 +501,14 @@ which dispatch to the timer-dependent (SOS) backends when `opts.dwell` is
 
 ### `mvst_pos_oc`: linear-cost optimal control
 
-`res = mvst_pos_oc(sys, opts)` solves the linear-cost optimal control of a
-positive system by the copositive costate programs: the value is linear,
-`V(x) = p'x`, and the optimal costate `p` solves a copositive program.
-`opts.mode` selects `'finite'` (horizon `opts.T`, jump times `opts.tk`, adjoint
-costate recursion), `'inf'` (LTI, bounded costate `p = -(A')^{-1} q`), or
-`'dwell'` (periodic dwell-time); `opts.q` is the nonnegative running cost
-weight and `opts.x0` the initial state.
+`res = mvst_pos_oc(sys, opts)` evaluates linear costs.
+We consider the three cases without a control input, with constant
+Metzler drift $A$ and nonnegative running weight `opts.q`.
+The cost for the initial state `opts.x0` is $p(0)^\top x_0$.
+Set `opts.mode` to `'finite'` for horizon `opts.T` with interior
+jump times `opts.tk`, or to `'dwell'` for a stable periodic system
+of period `opts.Tp`. In the infinite-horizon case `'inf'`, assume
+that $A$ is Hurwitz. Then $p=-(A^\top)^{-1}q$.
 
 ```matlab
 r = mvst_pos_oc(struct('A',[-1 0;1 -2]),struct('mode','inf','q',[1;1],'x0',[1;1]));
@@ -548,9 +539,17 @@ feas=1
 ```
 
 `res.feas` is the certificate flag, `res.D` the diagonal certificate (or `res.P`
-for `'spn'`). For this diagonal system the certificate exists for noise
-intensities up to a threshold computed in closed form (the test suite checks it
-at `s* = 1.6667` for `Ac = sqrt(s) I`).
+for `'spn'`). For the triangular drift above and $A_c=\sqrt{s}I_2$,
+the additional option `canonical = true` tests a sufficient
+row sum condition with threshold $s=5/3$ before numerical tolerances.
+The unrestricted diagonal search succeeds even at $s=1.75$.
+Indeed, for $D=\operatorname{diag}(d,1)$ its strict inequality is
+
+$$
+\begin{bmatrix}(s-2)d&1\\1&s-4\end{bmatrix}\prec0.
+$$
+
+For $0\le s<2$ it suffices to take $d>1/((2-s)(4-s))$.
 
 ### `mvst_pos_ms_dwell`: timer-dependent second-moment certificates
 
@@ -568,18 +567,18 @@ fprintf('feas=%d\n',r.feas);
 feas=1
 ```
 
-With `deg = 0` the timer certificate collapses to the constant (arbitrary
-dwell-time) certificate, so the verdict then equals that of the constant
-program; a higher degree can only enlarge the feasible set. It requires
-SOSTOOLS and an SDP backend.
+With `deg = 0` the diagonal stability test uses a constant matrix.
+Use `'diag'` for stability and `'spn'` for either gain in this
+timer-dependent routine. For the gains `res.feas` tests only whether
+the returned objective is finite. Check the inequalities separately.
+The routine requires SOSTOOLS and an SDP solver.
 
 ### `mvst_pos_gain_sos`: timer-dependent induced gains
 
-`mvst_pos_gain_sos(sys, opts)` computes the `L_inf` x `ell_inf` (peak) and `L_1`
-x `ell_1` (trace) induced gains of a positive impulsive or switched system under
-a minimum or range dwell-time, by the copositive-SOS forms of the book's sliced
-conditions (forward reachability tube for the peak gain, backward adjoint for the
-trace gain). It is reached through `mvst_pos_gain`:
+`mvst_pos_gain_sos(sys, opts)` computes upper bounds on the peak
+and trace gains of positive impulsive or switched systems under
+minimum or range dwell-time. The corresponding tests use a forward
+bound on the state and a backward adjoint inequality, respectively. It is reached through `mvst_pos_gain`:
 
 ```matlab
 s = struct('A',[-1 0;1 -2],'Ec',[0.1;1.1],'Cc',[0 1],'Fc',0.3, ...
@@ -591,7 +590,9 @@ fprintf('feas=%d gamma=%.4f\n',r.feas,r.gamma);
 feas=1 gamma=1.1356
 ```
 
-The gain is non-increasing in `Tmin` (a longer guaranteed dwell-time can only help).
+Increasing the minimum dwell-time restricts the admissible signals.
+Hence the worst-case gain cannot increase. This argument alone gives
+no ordering of the numerical upper bounds at a fixed degree.
 
 ### `mvst_pos_stabilize_sos`: timer-dependent copositive synthesis
 
@@ -626,9 +627,11 @@ These two helpers declare polynomial matrix variables in a SOSTOOLS program and
 are used by the copositive-SOS engines above. `[prog,P] = mvst_sosmatrvar(prog,
 Z, [sp sq])` declares a free (sign-indefinite) `sp`-by-`sq` polynomial matrix in
 the monomial vector `Z`. `[prog,Q] = mvst_sosposmatrvar(prog, n, d, vars)`
-declares an `n`-by-`n` matrix of degree `d` that is positive semidefinite for
-every value of `vars` by construction (a scalar sum-of-squares polynomial when
-`n = 1`). Both are independent reimplementations, on the modern SOSTOOLS API, of
+uses monomials of degree at most $\lceil d/2\rceil$.
+For $n=1$ the result is a scalar SOS polynomial of degree at most
+$2\lceil d/2\rceil$. For $n>1$ the routine declares a symmetric
+matrix polynomial on that monomial basis and imposes a matrix SOS
+constraint. Both are independent reimplementations, on the modern SOSTOOLS API, of
 helpers of M. Peet's MatrixTools; the attribution is in their help text.
 
 ```matlab

@@ -1,10 +1,10 @@
 function res = mvst_stability(sys, opts)
-%MVST_STABILITY  Exact mean-square stability analysis for the book's system classes.
+%MVST_STABILITY  Exact mean-square stability analysis for the supported system classes.
 %   RES = MVST_STABILITY(SYS) decides mean-square (exponential) stability of an
-%   autonomous matrix-valued system SYS by an EXACT spectral reading of the
+%   autonomous matrix-valued system SYS by an analysis of the spectrum of the
 %   relevant lifted second-moment operator (the reduced representation on the
 %   symmetric subspace, MVST_LIFTSYM / MVST_SVECBASIS).  No sum-of-squares and
-%   no optimisation are used; the routine reproduces, class by class, the exact
+%   no optimization are used; the routine reproduces, class by class, the exact
 %   closed-form tests that appear inline in the example scripts (EX00_STABILITY,
 %   EX_STAB_LEVY, ...).
 %

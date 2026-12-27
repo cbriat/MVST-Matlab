@@ -1,16 +1,16 @@
 function run_all_tests
-%RUN_ALL_TESTS  Consolidated test entry point for the MVST companion library.
+%RUN_ALL_TESTS  Consolidated test entry point for the MVST library.
 %   Runs every test suite in tests/ (the classdef matlab.unittest classes and
-%   the script-based tests) plus the golden regression harness, prints one
+%   the script-based tests) plus the optional regression harness, prints one
 %   consolidated PASS/FAIL/SKIPPED summary.  Tests skipped through assumptions
 %   (a missing solver) are reported as SKIPPED and are not failures; the
 %   function errors (nonzero -batch exit) only if a test truly FAILS.  Classdef suites are discovered automatically, so a new
 %   t*.m TestCase is picked up without editing this file.
 %
-%   From the matlab/ directory:
-%       /Applications/MATLAB_R2025a.app/bin/matlab -batch "cd tests; run_all_tests"
+%   From the directory containing mvst_setup.m:
+%       matlab -batch "mvst_setup('examples',true); run_all_tests"
 %
-%   See also RUN_REGRESS, MVST_REGRESS, MVST_SETUP.
+%   See also MVST_SETUP, MVST.SOLVERCHECK.
 
     here = fileparts(mfilename('fullpath'));
     root = fileparts(here);                     % matlab/
@@ -38,7 +38,7 @@ function run_all_tests
         res = runtests(name);
         np  = sum([res.Passed]);
         nf  = sum([res.Failed]);
-        ni  = sum([res.Incomplete]);             % assumption-skips (missing solver etc.)
+        ni  = sum([res.Incomplete] & ~[res.Failed]);             % assumption-skips (missing solver etc.)
         totalPass = totalPass + np; totalFail = totalFail + nf; totalSkip = totalSkip + ni;
         if nf > 0
             st = 'FAIL';
@@ -49,7 +49,7 @@ function run_all_tests
         end
         rows(end+1, :) = {name, np, nf, st}; %#ok<AGROW>
         if ni > 0
-            for q = find([res.Incomplete])
+            for q = find([res.Incomplete] & ~[res.Failed])
                 fprintf('  SKIPPED: %s\n', res(q).Name);
             end
         end
@@ -72,12 +72,11 @@ function run_all_tests
 
     % ---- 3. golden regression harness --------------------------------- %
     fprintf('\n>>> running golden regression run_regress ...\n');
-    %   Excluded (with a message) when the companion-document data macros are
-    %   absent; regenerate them with mvst_regress('Regenerate', true).
-    if exist('mvst_regress','file') ~= 2
+    % The optional reference files are distributed separately.
+    if ~isfile(fullfile(here,'mvst_regress.m'))
         rep = struct('skipped', true);
     else
-        liveDir = fullfile(fileparts(root), 'figures', 'data');   % book figures/data, independent of pwd
+        liveDir = fullfile(fileparts(root), 'figures', 'data');   % reference data, independent of pwd
         if isfolder(liveDir)
             rep = mvst_regress('Report', true, 'SkipIfMissing', true, 'LiveDir', liveDir);
         else
@@ -116,7 +115,7 @@ end
 % ===================================================================== %
 function runScript(f)
     %RUNSCRIPT  Execute a script test in an ISOLATED workspace so its local
-    %   variables cannot clobber the caller's bookkeeping.
+    %   variables do not overwrite the test counts.
     run(f);
 end
 

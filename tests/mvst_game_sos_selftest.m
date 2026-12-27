@@ -1,11 +1,7 @@
 function res = mvst_game_sos_selftest()
-%MVST_GAME_SOS_SELFTEST  Validation of MVST_GAME_SOS against exact ground truth.
-%   Cross-checks the SOS (bounded-real synthesis) critical level against the
-%   exact game Riccati level MVST_GAME_GAMMA_CT on small continuous-time
-%   instances.  The SOS value is a certified UPPER BOUND on gamma*; for the
-%   separated CT LTI game it is exact, so the two agree to solver tolerance.
-%   Returns a struct array (.name,.expected,.got,.ok) and prints a table,
-%   including a degree-refinement row showing the bound does not increase.
+%MVST_GAME_SOS_SELFTEST  Compare SOS and Riccati estimates of the critical
+% level in three continuous-time games. Check closed-loop stability in
+% the first example. Each row records name, expected value, result and ok.
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
 addpath(root); addpath(fullfile(root,'lib'));
@@ -33,8 +29,8 @@ R(end+1) = rowub('2 CT game (diag)', g2, r.gammastar, 3e-2);
 
 % ---- (3) scalar CT game (closed form sanity) ----------------------------
 % xdot = a x + u + w, cost |x|^2 + ru |u|^2 - g^2|w|^2.  Riccati:
-%   0 = 2 a p + 1 - p^2(1/ru - 1/g^2).  Real p exists iff (1/ru - 1/g^2)>0
-%   discriminant ok; gamma* = 1/sqrt(1/ru + a_+^2/...) -- just compare solvers.
+%   0 = 2 a p + 1 - p^2(1/ru - 1/g^2).
+% For a > 0 a positive stabilizing solution exists if and only if g^2 > ru.
 a=0.5; Bu=1; Bw=1; Q=1; Ru=1;
 g3 = mvst_game_gamma_ct(a,Bu,Bw,Q,Ru,60);
 r  = mvst_game_sos(struct('A0',a,'Bu',Bu,'Bw',Bw), ...
@@ -51,8 +47,8 @@ cl = max(real(eig(A + Bu*Ku)));
 R(end+1) = rowb('4 central gain stabilizes', true, cl < 0);
 
 % ---- print --------------------------------------------------------------
-fprintf('\n==== mvst_game_sos self-test (SOS bound vs exact gamma*) ====\n');
-fprintf('%-30s %12s %12s %6s\n','case','exact g*','SOS bound','ok');
+fprintf('\n==== mvst_game_sos self-test (SOS vs Riccati estimate) ====\n');
+fprintf('%-30s %12s %12s %6s\n','case','Riccati','SOS bound','ok');
 for i=1:numel(R)
     if isnan(R(i).expected)
         fprintf('%-30s %12s %12.6f %6d\n', R(i).name, '(bool)', R(i).got, R(i).ok);

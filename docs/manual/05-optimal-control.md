@@ -2,11 +2,10 @@
 
 [Manual index](index.md) | Prev: [Stabilization](04-stabilization.md) | Next: [Steering](06-steering.md)
 
-This chapter covers linear-cost optimal control over the three horizons and the
-sum-of-squares (SOS) layer that reproduces it by a dual storage-function
-program. It corresponds to the book chapter **Linear-Cost Optimal Control** of
-the companion monograph. The section below states the problem in full so that
-the chapter is self-contained; no access to the book is assumed.
+We consider finite-horizon, infinite-horizon, and long-term average
+costs. The examples compare the Riccati and sum-of-squares (SOS)
+methods for continuous-time systems. The last section treats control
+under minimum and range dwell-time constraints.
 
 ## Mathematical setting
 
@@ -36,8 +35,8 @@ X(t) = \mathbb{E}\begin{bmatrix} x \\ u \end{bmatrix}
 X_1 = \mathbb{E}[x x^{*}],  X_3 = \mathbb{E}[u u^{*}] .
 $$
 
-`X(t)` is a Hermitian positive-semidefinite matrix trajectory, and every cost
-and constraint of the theory is **linear** in `X`.
+The cost is linear in $X$. Positive semidefiniteness of $X$ is a
+cone constraint.
 
 **The linear cost.** With the augmented cost weight
 
@@ -63,7 +62,9 @@ J_T = \int_{0}^{T} \langle Z, X(t)\rangle\,\mathrm{d}t
       + \langle Z_T, X_1(T)\rangle .
 $$
 
-The **infinite-horizon** cost and the **long-term average** cost rate are
+We consider the infinite-horizon total cost without additive forcing
+and the long-term average cost under a stabilizing optimal stationary
+feedback with additive noise. The respective quantities are
 
 $$
 J_\infty = \int_{0}^{\infty} \langle Z, X(t)\rangle\,\mathrm{d}t ,
@@ -72,7 +73,8 @@ J_\infty = \int_{0}^{\infty} \langle Z, X(t)\rangle\,\mathrm{d}t ,
      = \sum_{i} \pi_i^{\mathrm{ss}} \langle P_i, W_i\rangle ,
 $$
 
-where $W_i$ is the additive noise covariance in mode $i$ and
+where $P_i$ is the stabilizing Riccati solution in mode $i$,
+$W_i$ is the additive noise intensity, and
 $\pi^{\mathrm{ss}}$ is the limiting distribution for the specified
 initial law. Each closed class contributes its stationary law weighted
 by the probability of entering that class. For two absorbing modes the
@@ -107,7 +109,8 @@ $$
 (\mathcal{C}_Z)_1 - (\mathcal{C}_Z)_2 (\mathcal{C}_Z)_3^{-1} (\mathcal{C}_Z)_2^{*} = 0 .
 $$
 
-The optimal state-feedback gain and the optimal cost are
+For a single mode without additive forcing, the optimal gain and total
+cost (over stabilizing controls on the infinite horizon) are
 
 $$
 K^{\star} = -(\mathcal{C}_Z)_3^{-1} (\mathcal{C}_Z)_2^{*} ,
@@ -115,7 +118,9 @@ K^{\star} = -(\mathcal{C}_Z)_3^{-1} (\mathcal{C}_Z)_2^{*} ,
 J^{\star} = \langle P, X_0\rangle = \operatorname{tr}(P X_0) ,
 $$
 
-with `X_0 = X_1(0)` the initial second moment. The Riccati solvers require a positive definite input block at
+where $X_0$ is the initial state second moment. In the cost formula,
+use $P(0)$ for a finite horizon and the stabilizing algebraic solution
+for an infinite horizon. The Riccati solvers require a positive definite input block at
 each evaluation. They reject a singular or indefinite block. A stationary
 point alone need not minimize the cost. The finite-horizon solver returns
 a cost only after reaching the initial time.
@@ -130,15 +135,18 @@ controls. For example, for $\dot x=x+u$ and running cost $u^2$, zero
 control has zero cost, whereas the stabilizing Riccati solution is
 $P=2$ and gives $u=-2x$.
 
-**What the solver returns.** Each engine returns the dual `P` (the I-GRE
-solution), the gain `K^star`, and the cost: `.cost = <P,X0>` for the finite and
-infinite horizons, `.rho` for the average horizon.
+**What the solver returns.** The Riccati solvers return `res.P` and
+`res.K`. For a finite horizon, `res.P0` and `res.K0` give the values
+at the initial time. Both total costs are reported in `res.cost`.
+The average-cost method returns `res.rho` and the limiting mode
+probabilities `res.piss`.
 
 ## The three horizons
 
 A system carries the quadratic-cost blocks `Q`, `R` (and optionally `S`, the
 terminal weight `ZT`, the initial covariance `X0`, and the noise intensity `W`).
-Three methods price the three horizons of the chapter:
+For continuous-time models with constant coefficients in each mode,
+the three methods are
 
 - `S.ocfinite(T)`: the finite-horizon differential I-GRE on `[0,T]` integrated
   backward from `P(T) = Z_T`, via `mvst_solve_finite`;
@@ -163,13 +171,12 @@ finite cost(T=3) = 0.660876
 infinite cost = 0.661064
 ```
 
-The finite-horizon value (0.660876) sits just below the infinite-horizon value
-(0.661064), as expected for a converging horizon: the finite horizon accrues
-strictly less cost than the infinite one, and closes the gap as `T` grows.
+In this example with zero terminal weight, the finite-horizon cost
+at `T=3` is 0.660876 and the infinite-horizon cost is 0.661064.
 
 ### Average cost
 
-The method `S.ocaverage` uses the additive noise covariance `W`.
+The method `S.ocaverage` uses the additive noise intensity `W`.
 The finite and infinite total costs refer to the system without this forcing.
 
 ```matlab
@@ -231,10 +238,9 @@ method with a direct call to the same algebraic solver.
 
 ## SOS layer: `mvst_oc_sos`
 
-`mvst_oc_sos` solves the same infinite-horizon problem by the dual
-(storage-function) SOS / LMI program of the chapter. Instead of integrating the
-Riccati equation it maximizes `<P,X0>` over all `P` for which the augmented KYP
-matrix
+For the continuous-time problem above, `mvst_oc_sos` maximizes
+$\operatorname{tr}(PX_0)$ over real symmetric matrices $P$ subject
+to the linear matrix inequality
 
 $$
 \mathcal{C}_Z(P) =
@@ -242,14 +248,19 @@ $$
                 (\mathcal{C}_Z)_2^{*} & (\mathcal{C}_Z)_3 \end{bmatrix} \succeq 0
 $$
 
-is a matrix sum of squares in the indeterminates `[x;u]`. This is the
-pre-Schur (bounded-real) form of the I-GRE, and the maximizer is exactly the
-stabilizing solution `P^star`, from which the gain is recovered as
-`K^star = -(C_Z)_3^{-1}(C_Z)_2^*`. The routine returns a primal cost, a dual
-(moment) cost, and the recovered `P` and `K`. The multiplicative-noise and
-Poisson terms enter `P` linearly, so the program stays affine. The example
-below builds a thin mode, solves the algebraic Riccati equation with
-`mvst_care_ct`, then the SOS dual, and compares:
+This is equivalent to requiring the scalar quadratic form
+$z^\top\mathcal{C}_Z(P)z$ to be a sum of squares in $z=(x^\top,u^\top)^\top$.
+The option `opts.psd` adds the constraint $P\succeq 0$.
+
+When the stabilizing Riccati solution exists and is feasible, it is
+the greatest feasible matrix. For positive definite $X_0$ this gives
+a unique maximizer. A singular $X_0$ may admit other maximizers.
+Check the solver status `res.feas`, the Riccati residual, and the
+stability of the recovered feedback before using `res.P` and `res.K`.
+
+The field `res.cost.primal` gives the objective at the computed matrix.
+The field `res.cost.dual` gives the cost obtained from the occupation
+matrix. The example compares the results with `mvst_care_ct`.
 
 ```matlab
 md = mvst_mode([-1 0;0 -2], [1;1], eye(2), 1, 'X0', eye(2));
@@ -266,10 +277,43 @@ SOS cost primal=0.661064  dual=0.661064
 
 The SOS primal and dual costs coincide (0.661064) and match the
 infinite-horizon value above, and the recovered `P` and `K` agree with the
-Riccati solution to within $10^{-9}$ in Frobenius norm. The multi-mode / dwell-time
-variant is `mvst_oc_sos_modes`, which handles the periodic, minimum, and range
-dwell-time regimes by a timer-dependent certificate. The SOS layer requires
-SOSTOOLS and an SDP backend; the Riccati horizons need only base MATLAB.
+Riccati solution to within $10^{-9}$ in Frobenius norm.
+
+The continuous-time option of `mvst_oc_sos_modes` uses a constant matrix
+for each mode and couples the inequalities through the Markov generator.
+The coupled solver excludes separate resets, including spontaneous
+Poisson jumps. Its optional Riccati comparison is available only in
+continuous time.
+
+For discrete time, pass `struct('type','discrete')` as the third
+argument of `mvst_oc_sos` or `mvst_oc_sos_modes`. The state and input
+coefficients of each noise channel multiply the same centered random
+variable of unit variance. Use independent channels, independent of
+the past and of the next mode conditional on the current mode.
+The discrete-time problems exclude additional resets.
+
+In the coupled problem, supply the row-stochastic transition matrix
+`T` and the initial mode probabilities as follows.
+
+```matlab
+sys = mvst_system(modes,'P',T,'pi0',pi0);
+```
+
+Omit the continuous-time
+generator `Pi` or set it to zero. The default transition matrix is the
+identity. The solver uses the current mode for the dynamics and averages
+the next storage matrix over the corresponding row of `T`. It maximizes
+the sum of the traces of all mode matrices, so modes of zero initial
+probability also enter the objective. The reported costs use the initial
+probabilities and the initial second moments of the individual modes.
+For the continuous-time Riccati comparison, set `opts.riccati` to
+`true`. The field `res.cost.riccati` then uses the matrices `res.Pric`.
+Without this comparison the field is `NaN`. If the SOS solver returns an unacceptable status or no usable decision vector,
+both routines return empty gains and matrices and set the costs to `NaN`.
+
+For minimum and range dwell-time, use `mvst_oc_dwell` as described below.
+The SOS calculation uses SOSTOOLS. The Riccati calculations above
+require only base MATLAB.
 
 ## Dwell-time optimal control
 

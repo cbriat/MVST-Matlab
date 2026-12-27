@@ -2,10 +2,9 @@ function ex_dof_sos()
 %EX_DOF_SOS  Timer-dependent output-feedback bracket SYNTHESIS across the
 %  dwell-time regimes, solved by SOSTOOLS, with controller reconstruction.
 %
-%  Chapter "Dynamic Output Feedback", Theorem th:dof:dwell and
-%  Proposition prop:dof:bracket. Thin caller of the generic engine
-%  lib/mvst_dof_sos.m; see that function's header for the bracket, the three
-%  dwell-time regimes, and the reconstruction. Solver: SOSTOOLS + SeDuMi.
+%  Compare periodic, minimum and range dwell-time with the same plant.
+%  The two range gains use the actual elapsed time at each reset.
+%  See MVST_DOF_SOS for the inequalities and controller reconstruction.
 
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
@@ -30,6 +29,9 @@ sol = struct();
 for i = 1:numel(regimes)
     r = regimes{i};
     out = mvst_dof_sos(sys, dw.(r), opts);
+    if ~out.feas
+        error('mvst:dof:example','No controller was recovered for %s dwell-time.',r);
+    end
     sol.(r) = out;
     fprintf('%-9s dwell: solved=%d (pinf=%d dinf=%d numerr=%d) | max lam(M)=%+.3e  min lam(Om)=%+.3e\n', ...
         r, out.feas, out.info.pinf, out.info.dinf, out.info.numerr, out.maxM, out.minOm);
@@ -46,6 +48,10 @@ samplerep('  A_c(tau):', K.Ac, taus);
 fprintf('  jump gains: D_cJ=%+.4f  C_cJ=%+.4f  B_cJ=%+.4f  A_cJ=%+.4f\n', ...
         K.DcJ, K.CcJ, K.BcJ, K.AcJ);
 
+% In the range case the reset depends on the elapsed time.
+samplerep('  range C_cJ:', sol.range.K.CcJfun, [Tmin T Tmax]);
+samplerep('  range A_cJ:', sol.range.K.AcJfun, [Tmin T Tmax]);
+
 % ================== figures ==================
 % (1) certificate of the periodic solve over [0,T]
 tt = linspace(0, T, 200);
@@ -59,9 +65,8 @@ yline(ax,0,'--','Color','k','LineWidth',1.2);
 xlabel(ax,'timer $\tau$','Interpreter','latex');
 ylabel(ax,'eigenvalue bound','Interpreter','latex');
 lg = legend(ax,[h1 h2], ...
-   {'$\lambda_{\max}$ of the flow bracket $M(\tau)$ ($<0$)', ...
-    '$\lambda_{\min}$ of the coupling $\Omega(\tau)$ ($>0$)'}, ...
-   'Interpreter','latex','Location','east');
+   {'$\lambda_{\max}(M(\tau))$','$\lambda_{\min}(\Omega(\tau))$'}, ...
+   'Interpreter','latex','Location','northoutside','Orientation','horizontal');
 set(lg,'Box','off'); set(ax,'FontSize',10);
 title(ax,'Periodic dwell-time DOF bracket solved by SOS on $[0,T]$', ...
    'Interpreter','latex','FontWeight','normal');
@@ -73,11 +78,11 @@ ax = axes(fig2); hold(ax,'on'); box(ax,'on'); grid(ax,'on');
 p1 = plot(ax, tt, arrayfun(K.Cc, tt), '-','LineWidth',2.0,'Color',gc.order(1,:));
 p2 = plot(ax, tt, arrayfun(K.Bc, tt), '-','LineWidth',2.0,'Color',gc.order(2,:));
 p3 = plot(ax, tt, arrayfun(K.Ac, tt), '-','LineWidth',2.0,'Color',gc.order(3,:));
-yline(ax, K.Dc, ':','Color',[.5 .5 .5],'LineWidth',1.5);
+p4 = yline(ax, K.Dc, ':','Color',[.5 .5 .5],'LineWidth',1.5);
 xlabel(ax,'timer $\tau$','Interpreter','latex');
 ylabel(ax,'controller gain','Interpreter','latex');
-lg = legend(ax,[p1 p2 p3], {'$C_c(\tau)$','$B_c(\tau)$','$A_c(\tau)$'}, ...
-   'Interpreter','latex','Location','best');
+lg = legend(ax,[p1 p2 p3 p4], {'$C_c(\tau)$','$B_c(\tau)$','$A_c(\tau)$','$D_c$'}, ...
+   'Interpreter','latex','Location','northoutside','Orientation','horizontal');
 set(lg,'Box','off'); set(ax,'FontSize',10);
 title(ax,'Reconstructed timer-dependent controller $K(\tau)$', ...
    'Interpreter','latex','FontWeight','normal');

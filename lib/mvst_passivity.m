@@ -5,7 +5,7 @@ function res = mvst_passivity(sys, opts)
 %   whose dynamics are described by the struct SYS (the MVST_L2GAIN naming:
 %   .A0 or .A, .Bw, .C, .Dw, plus class fields .Ac/.Dwc, .Pig, .Td, .Tbar,
 %   .Jf/.lamf/.Bdf, or .domain='dt'), and returns
-%     RES.passive      true when the system is passive (nu_isp >= -tol);
+%     RES.passive      true when the selected test accepts the estimate of nu;
 %     RES.nu_isp       input-strict-passivity index nu, the largest nu with
 %                      supply  He(w'z) - nu |w|^2  dissipative;
 %     RES.rho_osp      output-strict-passivity index rho >= 0, the largest rho
@@ -17,12 +17,13 @@ function res = mvst_passivity(sys, opts)
 %     RES.class        the resolved class tag;
 %     RES.diagnostics  struct (.tol, .exact, .note, ...).
 %
-%   NU CONVENTION (single, the book's).  Dissipativity chapter, Section
-%   sec:diss:passivity, eq:diss:M:pass: the ISP supply is He(w'z) - nu|w|^2,
+%   With method 'grid', nu_isp is a sampled upper bound on the index.
+%   A positive sampled minimum alone does not establish passivity.
+%   The input passivity supply is He(w'z) - nu*||w||^2,
 %   i.e. M22 = He(Dw) - nu I, so for an LTI system
-%        nu = min_w lambda_min( G(jw) + G(jw)' ),   G + G' >= nu I.
+%        nu = inf_w lambda_min( G(jw) + G(jw)' ),   G + G' >= nu I.
 %   MVST_ISP_MARGIN_CT and MVST_PASSIVITY_CT (changed 2026-10-27, it used to
-%   return nu/2) follow the same convention.  rho is the book's OSP index
+%   return nu/2) follow the same convention.  rho is the output passivity index
 %   (He(w'z) - rho|z|^2).
 %
 %   ROUTING TABLE

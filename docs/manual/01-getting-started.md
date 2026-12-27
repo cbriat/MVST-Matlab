@@ -21,13 +21,13 @@ mvst_setup
 - every bundled solver folder found under `thirdparty/`
   (`sostools`, `sedumi`, `sdpt3`, `sosnosdp`).
 
-It then runs the solver doctor (next section). The setup prints one line per
-solver, for example:
+It then runs the solver checks. An example of the setup output is given below.
 
 ```
-MVST companion library added to the path.
+MVST library added to the path.
   root : .../MVST-Matlab
   lib  : .../MVST-Matlab/lib
+  bookutil : .../MVST-Matlab/bookutil
   sostools : added from .../MVST-Matlab/thirdparty/sostools
   sedumi   : added from .../MVST-Matlab/thirdparty/sedumi
   sdpt3    : added from .../MVST-Matlab/thirdparty/sdpt3
@@ -37,7 +37,7 @@ MVST companion library added to the path.
 Options:
 
 - `mvst_setup('examples', true)` also adds `examples/` to the path;
-- `mvst_setup('quiet', true)` skips the doctor report (path only);
+- `mvst_setup('quiet', true)` skips the solver report (path only);
 - `mvst_setup('thirdparty', false)` does not add the bundled solvers, so that
   your own installations are used.
 
@@ -56,8 +56,9 @@ The bundled folders are independent and replaceable:
 ### Compiling the SDP solvers once
 
 SeDuMi and SDPT3 require platform-specific MEX files. The repository
-excludes these files. Run each installation command once in the
-solver's own folder:
+excludes these files. Configure a C compiler supported by MATLAB.
+From the toolbox directory, run the commands for the desired solvers
+once. The following example installs both solvers.
 
 ```matlab
 cd thirdparty/sedumi; install_sedumi
@@ -65,9 +66,7 @@ cd ../sdpt3;          install_sdpt3
 cd ../..
 ```
 
-The doctor prints a hint (`SDPT3 found but does not solve: run install_sdpt3
-once`) whenever a solver is found but fails its probe. The exact engines never
-need either solver.
+If a solver fails the test, check its installation and run the solver checks again.
 
 ### MATLAB version
 
@@ -88,11 +87,11 @@ The following examples require additional MATLAB toolboxes.
   `ex_stabz_levy`.
 - Optimization Toolbox supplies `linprog` for `ex_cones_invariance`.
 
-## The solver doctor
+## Checking the solvers
 
 `mvst.solvercheck` detects and probes the SDP / SOS toolchain. It has six rows:
 SeDuMi, SDPT3, MOSEK, SOSTOOLS, SOSNOSDP, and YALMIP (optional, not bundled). After `mvst_setup` on a
-machine with the bundled solvers (SDPT3 not yet compiled) it reports:
+machine with both bundled SDP solvers compiled, an example of the report is
 
 ```
 MVST solver / SOS toolchain check
@@ -100,14 +99,13 @@ MVST solver / SOS toolchain check
   tool       found   solves   version      location
 ------------------------------------------------------------------------
   SeDuMi     yes     yes      1.3.7        .../thirdparty/sedumi/sedumi.m
-  SDPT3      yes     no       4.0          .../thirdparty/sdpt3/sdpt3.m
+  SDPT3      yes     yes      4.0          .../thirdparty/sdpt3/sdpt3.m
   MOSEK      no      ?        -            (not on path)
   SOSTOOLS   yes     -        4.00         .../thirdparty/sostools/sosprogram.m
   SOSNOSDP   yes     -        0.1.0        .../thirdparty/sosnosdp/bridge/sossolve_nosdp.m
   YALMIP     no      -        -            (not on path; optional, legacy engines only)
 ------------------------------------------------------------------------
-  4 of 6 tools detected; 1 SDP solver(s) verified to solve.
-  hint: SDPT3 found but does not solve: run install_sdpt3 once (compiles its MEX files).
+  4 of 6 tools detected; 2 SDP solver(s) verified to solve.
   solves column:  yes = trivial 2x2 SDP solved,  no = failed,
                   ? = not probed (no SOSTOOLS),  - = not an SDP solver.
 ```
@@ -195,7 +193,7 @@ matlab -batch "mvst_setup('examples',true); run_all_tests"
 ```
 
 A failed test gives a nonzero exit code. Check the list of skipped tests.
-Some comparisons require YALMIP or reference data from the book. A solver
+Four comparisons require YALMIP. Two others require reference data excluded from the distribution. A solver
 that is on the path but lacks its MEX files can cause a failure. Run
 `mvst.solvercheck` before the full suite.
 

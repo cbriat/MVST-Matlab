@@ -2,10 +2,8 @@
 
 [Manual index](index.md) | Prev: [Steering](06-steering.md) | Next: [Games](08-games.md)
 
-This chapter covers the L2-gain and passivity, and the general dissipativity SOS
-program. It corresponds to the book chapter **Dissipativity** of the companion
-monograph. The section below states the framework in full so the chapter is
-self-contained.
+This chapter presents the L2-gain and passivity tests and the
+sum-of-squares program for a general quadratic supply.
 
 ## Mathematical setting
 
@@ -99,14 +97,20 @@ M=\begin{bmatrix}0&0\\0&\gamma^2 I_m\end{bmatrix}-\widetilde C^*\widetilde C.
 $$
 
 The jump supply uses the corresponding discrete signals. If there is no
-discrete disturbance, it reduces to $-\mathbb{E}[\lVert z_{d,k}\rVert^2]$. A nonnegative
-linear storage certifies dissipativity and hence the gain bound from rest.
-Proposition 8.6.6 of the book derives dissipativity from the gain bound
-for the matrix-valued system under the decomposition hypothesis (S).
-Each admissible $X$ must decompose into admissible trajectories
-$X=X_0+X_r$, with $X_r$ starting from rest and the supply extracted along
-$X_0$ bounded above by
-$c\lVert X_1(0)\rVert$ uniformly over all trajectories and finite horizons.
+discrete disturbance, it reduces to $-\mathbb{E}[\lVert z_{d,k}\rVert^2]$.
+A nonnegative linear storage gives the gain bound from rest.
+
+For the converse at time zero, assume the following decomposition (S).
+Every admissible trajectory on a finite horizon is the sum of two
+admissible trajectories $X_0$ and $X_r$. The latter starts from rest.
+The supply extracted along $X_0$ is at most $c\lVert X_1(0)\rVert$,
+uniformly over all such trajectories and horizons. Assume also that
+$X_r$ can be continued with zero input after the horizon. Its total
+output energy then bounds its output energy on the finite interval.
+Hence, the gain bound makes the supply extracted along $X_r$
+nonpositive. By linearity, $V_a(0,Y)\le c\lVert Y\rVert$.
+For other starting times the argument requires the corresponding
+gain bound and decomposition at each such time.
 
 For passivity, $z$ and $w$ have the same dimension and
 
@@ -164,14 +168,13 @@ fprintf('L2 gain = %.6f  method=%s\n', S.l2gain().gamma, S.l2gain().method);
 L2 gain = 1.000001  method=ct
 ```
 
-`res.gamma` is the gain and `res.method` the resolved class. The class is
-inferred from the data (Poisson jump data, sampling period, generator, or
-dwell-time), or forced with `OPTS.class`. For the Poisson case,
-`Ac` and `Dwc` use the same Brownian channel order. Missing trailing
-matrices are zero. In particular, `Dwc` may be specified alone.
-The shooting method tests a finite interval of length `res.info.Thoriz`
-(default 60). A finite-horizon estimate need not be an upper bound on
-the infinite-horizon gain.
+The field `res.gamma` gives the numerical level and `res.method` the
+system class inferred from the data or specified in `opts.class`.
+In the Poisson case, `Ac` and `Dwc` use the same Brownian channel
+order. Missing trailing matrices are zero. In particular, `Dwc` may
+be specified alone. The Poisson routine uses a finite horizon of
+length `res.info.Thoriz` (default 60). The resulting estimate can
+underestimate the infinite-horizon gain.
 
 For a sampled output, `mvst_l2gain_sd_hybrid` checks the pivot after
 each backward jump and on the polynomial interpolant of each integration
@@ -180,13 +183,16 @@ Failure to find a feasible upper bound raises an error.
 
 ## Passivity by frequency sweep: `mvst_passivity_ct`
 
-For a square continuous-time LTI system, `mvst_passivity_ct` tests passivity by
-a frequency sweep of the transfer matrix and returns a passivity index `nu`. It
-forms `G(jw) = C(jw I - A)^{-1}Bw + Dw`, takes the smallest eigenvalue of the
-Hermitian part over the sweep, and reports `nu = min_w lambda_min(G+G^*)`, the
-book's convention (supply `He(w'z) - nu|w|^2`, shared with `mvst_passivity` and
-`mvst_isp_margin_ct`). A positive `nu` certifies input-strict passivity with
-that index:
+For a square continuous-time LTI system with $A$ Hurwitz, define
+$$
+G(s)=C(sI_n-A)^{-1}B_w+D_w.
+$$
+The routine `mvst_passivity_ct` evaluates the smallest eigenvalue of
+$G(j\omega)+G(j\omega)^*$ at zero, at 4,000 logarithmically spaced
+frequencies from $10^{-3}$ to $10^3$, and at $10^6$. The minimum
+over this grid estimates the input passivity index for the supply
+$2\operatorname{Re}(w^*z)-\nu\lVert w\rVert^2$. The routines
+`mvst_passivity` and `mvst_isp_margin_ct` use the same convention.
 
 ```matlab
 [passive,nu] = mvst_passivity_ct([-1 0;0 -2], [1;1], [1 1], 0.5);
@@ -196,11 +202,12 @@ fprintf('passive=%d  nu=%.6f\n', passive, nu);
 passive=1  nu=1.000000
 ```
 
-The signature is positional, `mvst_passivity_ct(A, Bw, C, Dw)`, and the system
-must be square (`size(C,1) == size(Bw,2)`) with `A` Hurwitz. `passive` flags
-(approximate) passivity; a negative `nu` quantifies the shortage of passivity.
-The sweep is approximate; `mvst_passivity` (below) gives the exact Hamiltonian
-test and is the recommended entry point.
+The signature is `mvst_passivity_ct(A, Bw, C, Dw)`. Check stability
+before calling the routine and use `size(C,1) == size(Bw,2)`.
+The flag `passive` is true when `nu` is at least $-10^{-7}$.
+The sampled minimum is an upper bound on the infimum over all
+frequencies. A positive estimate can miss a violation between samples.
+Use `mvst_passivity` for the Hamiltonian test when applicable.
 
 ## Dissipativity SOS: `mvst_diss_sos`
 
@@ -300,16 +307,26 @@ handled by the copositive-LP routine `mvst_pos_supply` (see
 
 ### `mvst_kyp`: operator-domain KYP
 
-`res = mvst_kyp(sys, opts)` solves the Kalman-Yakubovich-Popov problem for the
-matrix-valued second-moment dynamics, in continuous time, discrete time, or the
-periodic impulsive setting (`opts.domain` is `'ct'` (default), `'dt'`, or
-`'hybrid'`). The supply is chosen by `opts.supply` (`'boundedreal'`,
-`'passivity'`) or given as an arbitrary-sign matrix `opts.M`. The engine solves
-both the LMI form and the zero-frequency (dual) form, reports which one
-certifies, and returns a frequency-domain witness when the LMI is infeasible. Both
-forms are SOSTOOLS programs (primal SDPs with the witness as the primal variable), so
-every backend works, including `'nosdp'`; the legacy YALMIP formulation is available
-as `opts.engine = 'yalmip'` (optional external dependency).
+Use `mvst_kyp(sys, opts)` with `opts.domain` set to `'ct'` (default),
+`'dt'` or `'hybrid'`. Choose `opts.supply` as `'boundedreal'` or
+`'passivity'`, or supply a symmetric matrix `opts.M` of arbitrary sign.
+In continuous and discrete time, the routine tests both the storage LMI
+and the dual condition on stationary second moments. A negative dual
+value can give a witness in `res.witness`. Check `res.certifies` and
+`res.info.fdiStatus`, since a solver failure can leave the result
+undetermined. The default formulation uses SOSTOOLS. For these two
+domains, `opts.engine = 'yalmip'` selects the optional YALMIP formulation.
+
+For the periodic case specify `opts.Tp` and the reset `opts.J`.
+With `opts.collapsed = true` (default), the routine applies the
+discrete-time test to the pair
+$$
+\left(Je^{AT_p},\int_0^{T_p} e^{At}B_w\mathrm{d}t\right)
+$$
+and a supply for one step. With `opts.collapsed = false`, it tests
+a polynomial storage on the flow interval and the jump inequality
+using SOSTOOLS. Specify the jump input matrix in `opts.F` and the
+jump supply in `opts.Mk`. In this case `res.fdi` is empty.
 
 ```matlab
 A = [-1 0.5;0 -2]; Bw = [1;0.5]; C = [1 1]; Dw = 0.2;
@@ -320,9 +337,10 @@ fprintf('regular=%d gamma=%.4f certifies=%s\n',r.regular,r.gamma,r.certifies);
 regular=1 gamma=1.5750 certifies=both
 ```
 
-The bisected level `gamma = 1.5750` equals the exact `mvst_l2gain_ct` value.
-When the noise-channel reachability hypothesis fails, the engine refuses to
-conclude (`res.regular = false`).
+The impulse response apart from the feedthrough is nonnegative,
+so the gain equals the value at zero frequency, $1.575$.
+If the stability or reachability check fails, `res.regular` is
+false and `res.certifies` is `'refused'`.
 
 ### `mvst_isp_margin_ct`: input-strict-passivity index
 
@@ -368,19 +386,28 @@ sup = struct('type','qsr','Q',-1,'S',0,'R',4);   % L2-gain supply, gamma = 2
 [Q,S,R] = mvst_qsr_supply(sup,1,1);              % -> Q = -1, S = 0, R = 4
 ```
 
-The sign convention is that of the Dissipativity chapter: dissipativity means
-`d/dt <P,x> <= s`; the L2-gain supply is `Q = -I`, `S = 0`, `R = gamma^2 I`, and
-the passivity supply with indices `(nu,rho)` is `Q = -rho I`, `S = I`,
-`R = -nu I`.
+The storage $\langle -P,X_1\rangle$ must have flow derivative
+bounded above by the supply. For output dimension $p$ and input
+dimension $m$, the bounded-real supply has
+$$
+Q=-I_p,\qquad S=0,\qquad R=\gamma^2 I_m.
+$$
+For passivity with indices $\nu,\rho$ and $p=m$, use
+$$
+Q=-\rho I_m,\qquad S=I_m,\qquad R=-\nu I_m.
+$$
 
 ### `mvst_hinfnorm`: H-infinity norm with a uniform result
 
-`res = mvst_hinfnorm(sys, opts)` returns the H-infinity norm (mean-square
-L2-gain) through the class-specific routines of `mvst_l2gain`, in one
-uniform struct: `res.gamma`, `res.certificate` (a storage struct `.S`, `.gamma`,
-`.residual` where available, `[]` otherwise), `res.class`, `res.method` (the
-backend that produced the number), and `res.diagnostics` (including `.exact`,
-false for shooting lower bounds). The object method is `S.hinfnorm()`.
+The call `res = mvst_hinfnorm(sys, opts)` uses `mvst_l2gain`.
+The fields `res.gamma`, `res.class` and `res.method` give the numerical
+level, class and routine used. Where available, `res.certificate`
+contains a candidate storage `S`, the level `gamma` used to compute it
+and a field `residual` for the Riccati equation. The certificate level
+can exceed `res.gamma`. Otherwise `res.certificate` is empty.
+The flag `res.diagnostics.exact` is false for finite-horizon shooting.
+For sampled outputs it indicates numerical convergence of the iteration.
+The object method is `S.hinfnorm()`.
 
 ```matlab
 r = mvst_hinfnorm(struct('A0',[-1 1;0 -2],'Bw',[1;0],'C',[1 0]));
@@ -392,15 +419,17 @@ gamma=1.0000 class=ct method=mvst_l2gain_ct
 
 ### `mvst_passivity`: routed passivity analysis with indices
 
-`res = mvst_passivity(sys, opts)` tests passivity of a square-port system and
-returns the input-strict-passivity index `res.nu_isp` (the largest `nu` with
-supply `He(w'z) - nu |w|^2` dissipative; for an LTI system the minimum over
-frequency of the smallest eigenvalue of `G(jw) + G(jw)'`), the output-strict
-index `res.rho_osp`, a flag `res.passive`, a storage certificate, and the
-method used (`res.method`). The default for continuous-time LTI systems is the
-exact imaginary-axis test of the positive-real Hamiltonian; noise, mean-square,
-and dwell-time classes route to the SOS programs. The object method is
-`S.passivity()`.
+For a square port, `res = mvst_passivity(sys, opts)` returns a
+numerical passivity flag `res.passive`, the input index `res.nu_isp`
+and the method `res.method`. The output index `res.rho_osp` can be
+`NaN` and the storage `res.certificate` can be empty.
+For a stable deterministic continuous-time LTI system, the input
+index is the infimum over frequency of the smallest eigenvalue of
+$G(j\omega)+G(j\omega)^*$. The default method uses Hamiltonian
+bisection when the smallest eigenvalue of $D_w+D_w^*$ is sufficiently
+far from zero. Otherwise it uses the input passivity program if
+SOSTOOLS is available and a frequency grid if it is unavailable.
+The object method is `S.passivity()`.
 
 In discrete time, the Hamiltonian and SOS methods both convert the
 storage to the original coordinates. When `res.certificate` is nonempty,
@@ -417,15 +446,18 @@ passive=1 nu=0.3333 rho=0.7534 method=hamiltonian
 
 ### `mvst_l2gain_dt` and `mvst_l2gain_dt_mjls`: discrete-time gains
 
-`gam = mvst_l2gain_dt(A, Bw, C, Dw)` returns the H-infinity norm over the unit
-circle of `x+ = A x + Bw w`, `z = C x + Dw w` (`A` Schur), exactly, through the
-bilinear map to continuous time and the imaginary-axis Hamiltonian bisection. No
-Control System Toolbox is needed. `[gam, S] = mvst_l2gain_dt_mjls(Ac, Bw, Cc,
-Dw, Ptr)` returns the coupled mean-square gain of a discrete-time Markov-jump
-system (cells `Ac`, `Cc` of mode matrices, row-stochastic transition matrix
-`Ptr`) by the coupled bounded-real Riccati recursion, together with the cell `S`
-of mode storage matrices as certificate. Both are reached through `mvst_l2gain`
-and `mvst_hinfnorm` when the system is flagged discrete-time.
+For a Schur stable matrix $A$, `mvst_l2gain_dt(A, Bw, C, Dw)`
+estimates the induced gain of
+$$
+x(k+1)=Ax(k)+B_w w(k),\qquad z(k)=Cx(k)+D_w w(k)
+$$
+by a bilinear transformation and continuous-time Hamiltonian
+bisection. No Control System Toolbox is required.
+For a discrete-time Markov jump system, use
+`[gam, S] = mvst_l2gain_dt_mjls(Ac, Bw, Cc, Dw, Ptr)` with cells
+`Ac` and `Cc` of mode matrices and a row-stochastic transition
+matrix `Ptr`. Both routines are available through `mvst_l2gain`
+and `mvst_hinfnorm`.
 
 ```matlab
 g  = mvst_l2gain_dt(0.5,1,1,0);                              % 1/(1-0.5)
@@ -436,6 +468,11 @@ fprintf('dt=%.4f  dt-mjls=%.4f\n',g,gm);
 dt=2.0000  dt-mjls=1.9417
 ```
 
-The Markov-jump value is a lower bound that converges from below as the
-recursion horizon grows (see `help mvst_l2gain_dt_mjls`).
+The Markov jump calculation tests at most 5,000 Riccati iterations
+per level by default. Early termination and bisection tolerances
+preclude interpreting `gam` as a rigorous lower bound. If requested,
+`S` contains the last mode matrices from a separate test at
+$1.001$ times `gam`, or is empty if that test fails. Check the
+storage inequalities before using these matrices as a certificate.
+A warning that no feasible level was found invalidates the estimate.
 

@@ -1,29 +1,13 @@
-# MVST companion code: conventions and release surface
+# MVST interfaces and conventions
 
-This document is the release-facing reference for the companion MATLAB code of
-the monograph.  It subsumes the older `MODEL_CONVENTION.md` (kept for
-historical continuity) and additionally describes the recommended object entry
-point, the problem-to-solver dispatcher map, the error-identifier namespace,
-the solver-options contract, and the figure/export layer.
-
-The code is layered:
-
-* `+mvst/` : the release-facing object API (the `mvst.System` class, the
-  `mvst.Options` class, `mvst.solvercheck`).  This is the recommended way in.
-* `lib/mvst_*.m` : the functional core (model builders, numerical engines,
-  SOS/SDP programs, dispatchers) plus a self-contained figure/export layer.
-* `examples/`, `run_*.m` : book-reproduction scripts and per-chapter runners.
-* `tests/` : the golden regression harness (`run_regress`) and the unit-test
-  suites (`tsystem`, `tstability`, `tperf`, `tpos`), all `classdef`
-  `matlab.unittest.TestCase` classes auto-discovered by `run_all_tests` (each
-  reports per-method pass/fail counts).
-
----
+The `+mvst` package contains the system class, solver options, version and
+diagnostics. The numerical routines are in `lib/`. The examples in
+`examples/` use the plotting and export functions in `bookutil/`.
+The command `run_all_tests` runs the tests in `tests/`.
 
 ## 1. Model conventions: thin, rich, and the recommended entry
 
-Two struct conventions coexist and share ONE field naming, differing only in
-the drift/input pair.
+MVST uses two representations.
 
 * **thin** (`mvst_mode` / `mvst_system`): the OC / Riccati / game / steering
   layer.  Drift `A`, input `B`, quadratic-cost blocks `Q,R,S,W,X0,ZT`,
@@ -31,13 +15,11 @@ the drift/input pair.
 * **rich** (the SOS layer): drift `A0`, input `B0`, and the disturbance /
   performance-output / jump channels the supply-rate machinery needs.
 
-The genuine difference is only `A`/`B` (thin) versus `A0`/`B0` (rich).  All
-other shared fields carry the same name in both.
+See the table below for the shared fields and the extensions.
 
 ### Recommended entry: the `mvst.System` class
 
-`mvst.System` is the recommended way to build a model.  Static factories cover
-every class and validate their inputs (`mvst:System:*`):
+`mvst.System` is the recommended way to build a model.  The following examples use its static methods.
 
     S = mvst.System.ct(A, B, 'Q',Q, 'R',R);        % continuous-time
     S = mvst.System.mjls(Alist, Blist, Pi);         % Markov-jump
@@ -53,10 +35,9 @@ Bridges connect the object to the functional core:
 * `S.rich()` : emit the rich struct the SOS engines consume (via
   `mvst_torich`).
 
-The class also carries method sugar that forwards to the dispatchers of
-Section 3 (`S.l2gain`, `S.steer`, `S.gamegamma`, `S.stability`,
-`S.stabilize`, `S.dissyn`, `S.pos`, `S.perf`, `S.ocfinite/ocinfinite/
-ocaverage`).
+See [Systems](../docs/manual/02-systems.md) for the object methods.
+The [API reference](../docs/manual/13-api-reference.md) lists additional
+functions that can be called directly.
 
 ### Field mapping (thin <-> rich)
 
@@ -120,31 +101,17 @@ rich fast path is untouched.
 * `mvst_odecap` : shared terminal ODE event for the backward Riccati
   integrators.
 * `mvst_sample_*`, `mvst_simulate_*` : sample-path and
-  second-moment (covariance) simulators used to draw the book figures.
+  second-moment simulations used by the examples.
 
 ---
 
 ## 3. Dispatcher map: which function solves which problem
 
-Each generic function normalizes the system and routes to the matching
-per-class backend, returning a uniform result struct.  "exact" = closed-form /
-Riccati / spectral engine; "SOS" = SOSTOOLS/LMI relaxation (needs an SDP
-solver, see Section 5).
-
-| Problem                                 | Generic function      | Classes handled                                             | Kind  |
-|-----------------------------------------|-----------------------|-------------------------------------------------------------|-------|
-| Mean-square stability analysis          | `mvst_stability`      | ct, dt, mjls, dwell/switched, sampled-data, impulsive, poisson | exact |
-| State-feedback stabilization            | `mvst_stabilize`      | same classes as `mvst_stability`                            | exact |
-| Stabilization synthesis (relaxed)       | `mvst_stabz_sos`      | rich struct, all classes in one program                     | SOS   |
-| L2-gain                                 | `mvst_l2gain`         | ct, mjls, dwell/switched, poisson, sampled-data/hybrid      | exact |
-| Dissipativity analysis                  | `mvst_diss_sos` (`_modes`) | rich struct, supply rate + dwell/mode options          | SOS   |
-| Dissipative state-feedback synthesis    | `mvst_dissyn_sos`     | rich struct, supply rate + dwell/mode options               | SOS   |
-| H-infinity / minimax game level         | `mvst_game_gamma`     | ct, mjls, dwell, poisson (gamma-bisection Riccati)          | exact |
-| Zero-sum game synthesis (relaxed)       | `mvst_game_sos`       | rich struct, all classes in one program                     | SOS   |
-| Finite-time optimal covariance steering | `mvst_steer`          | ct, mjls, sampled-data, switched, poisson (+ time-varying)  | exact |
-| Further performance measures            | `mvst_perf`           | H2 / peak / energy-to-peak per class (see its help)         | exact |
-| Optimal control (dual storage SOS)      | `mvst_oc_sos` (`_modes`) | rich struct, quadratic cost + dwell/mode options         | SOS   |
-| Positive-systems certificates           | `mvst_pos_*`          | copositive LP: stability, stabilize, gain, supply, lp       | LP    |
+The [API reference](../docs/manual/13-api-reference.md) lists the available
+functions by problem. See the help for each function for the accepted data,
+calling sequence, output arguments and numerical tests. In particular,
+a finite-horizon gain estimate may depend on the integration horizon.
+For the SOS tests the choice of degree affects feasibility.
 
 Optimal-control **Riccati solvers** (thin structs), driven by the mode/system
 builders: `mvst_solve_finite`, `mvst_solve_infinite`, `mvst_solve_average`
@@ -158,21 +125,18 @@ The `mvst_pos_*` family: `mvst_pos_stability` (copositive LP stability),
 with `mvst_pos_lp` the internal LINPROG wrapper. The object front end is the
 `mvst.System.pos(what, opts)` sugar method, which routes to this family.
 
-**SOS entry-point arity.**  The SOS routines are NOT uniform in signature.
-Most take a per-program argument BEFORE the dwell/mode pair:
-`mvst_diss_sos(sys, supply, dwell, mode, opts)`,
-`mvst_game_sos(sys, game, dwell, mode, opts)`,
-`mvst_oc_sos(sys, cost, dwell, mode, opts)`.  The dynamic-output-feedback
-synthesis `mvst_dof_sos(sys, dwell, opts)` deliberately has a SHORTER arity: it
-carries no separate supply/cost/game argument and no `mode` selector (the
-program is fixed).  This is an intentional inconsistency; do not "normalize" its
-signature to match the others.
+**SOS routines.** The arguments depend on the problem.
+
+- `mvst_diss_sos(sys, supply, dwell, mode, opts)`
+- `mvst_game_sos(sys, game, dwell, mode, opts)`
+- `mvst_oc_sos(sys, cost, dwell, opts)`
+- `mvst_dof_sos(sys, dwell, opts)`
 
 ---
 
 ## 4. Error-identifier namespace
 
-All errors raised by the package use the identifier form
+MVST error identifiers generally have the form
 
     mvst:<name>:<reason>
 
@@ -209,6 +173,7 @@ The SDP/SOS engines take a trailing options argument, normalized by
 Recognized solvers and their probe entry points:
 
     'sedumi' -> sedumi ,   'sdpt3' -> sdpt3 ,   'mosek' -> mosekopt
+    'nosdp' -> sossolve_nosdp
 
 `mvst.Options` fixes the release-facing surface (`solver`, `reltol`,
 `verbosity`) with validation, and threads the `.solver` choice through every
@@ -221,8 +186,7 @@ reports which backends are installed.
 
 ## 6. Figure and export layer
 
-This layer reproduces the book's figures and data macros and is deliberately
-separated from the numerical core: nothing in Sections 1-5 depends on it.
+The plotting functions in `bookutil/` are separate from the solvers.
 
 * `mvst_gemcolors`, `mvst_latexdefaults`, `mvst_figstyle` : the MATLAB "gem"
   palette, the LaTeX-interpreter defaults, and the white-background / black-text
@@ -234,11 +198,8 @@ separated from the numerical core: nothing in Sections 1-5 depends on it.
 * `mvst_stabfig`, `mvst_stabtable` : the standard
   Stabilization-chapter figures, the generated summary-table rows
   (`mvst:stabtable:*`).
-* `mvst_runscripts` and the `run_*.m` runners : run the example scripts with a
-  clean workspace each; vector PDFs go to `figures/` under the current folder (or to the folder
-  named by the environment variable `MVST_FIGDIR`, see `mvst_figdir`), data
-  macros to its `data/` subfolder.
+* `mvst_runscripts` runs the specified scripts. See `mvst_figdir` to set the
+  output directory for figures and LaTeX data.
 
-Reproduction: build the book first, then `run_all` (or a per-chapter runner).
-The golden regression harness `tests/run_regress` compares the emitted data
-macros against `tests/golden/data`.
+Run `mvst_setup('examples',true)` to use the examples. See the
+[installation instructions](../README.md#quick-start) for the solver requirements.

@@ -1,6 +1,6 @@
 # Third-party notice
 
-MVST (the code in `lib/`, `+mvst/`, `bookutil/`, `examples/`, `tests/` and the runners) is released under the MIT
+MVST (the code in `lib/`, `+mvst/`, `bookutil/`, `examples/`, `tests/` and the setup function) is released under the MIT
 license (`LICENSE`).
 
 The folder `thirdparty/` is an aggregate of independent components that are NOT part of MVST and

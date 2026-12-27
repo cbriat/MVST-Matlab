@@ -2,10 +2,9 @@
 
 [Manual index](index.md) | Prev: [Optimal control](05-optimal-control.md) | Next: [Dissipativity](07-dissipativity.md)
 
-This chapter covers finite-time optimal covariance steering: driving the state
-second-moment covariance to a prescribed target over a horizon. It corresponds
-to the book chapter **Steering** of the companion monograph. The section below
-states the problem in full so the chapter is self-contained.
+We seek a feedback that steers the state second moment to a prescribed
+target at a fixed time while minimizing a quadratic cost. For a state
+with zero mean this is a covariance steering problem.
 
 ## Mathematical setting
 
@@ -14,10 +13,11 @@ states the problem in full so the chapter is self-contained.
 $$
 \mathrm{d}x = (A x + B u)\,\mathrm{d}t
   + \sum_l (A_l x + B_l u)\,\mathrm{d}W_l ,
-\qquad x(0) \sim ( \cdot , \Sigma_0) ,
+\qquad \mathbb{E}[x(0)]=0 ,
 $$
 
-and track only its state covariance
+with a square-integrable initial state. Linear state feedback preserves
+the zero mean, so the state covariance is
 
 $$
 \Sigma(t) = \mathbb{E}\big[x(t)x(t)^{*}\big] \in \mathbb{H}^{n}_{\succeq 0} .
@@ -32,9 +32,9 @@ $$
 \Sigma(0) = \Sigma_0  \longrightarrow  \Sigma(T) = \Sigma_f ,
 $$
 
-with `Sigma_f = Sigma_f^* >= 0` the prescribed terminal covariance. Under a
-linear state feedback `u = K(t) x` the closed-loop covariance obeys the matrix
-Lyapunov (Riccati-type) flow
+where $\Sigma_f$ is positive semidefinite. For a given linear state
+feedback $u=K(t)x$, the covariance satisfies the linear time-varying
+Lyapunov equation
 
 $$
 \dot\Sigma = (A + B K)\Sigma + \Sigma (A + B K)^{*}
@@ -72,9 +72,9 @@ For general weights, add $Q$ to the right-hand side of the Riccati
 equation and $S$ to $PB+\sum_l A_l^*PB_l$. Add $S^*$ to the corresponding
 factor in the gain.
 
-The gain is then propagated **forward** through the closed-loop Lyapunov flow
-above to obtain `Sigma(T; M)`. The steering law is the multiplier `M` at which
-the terminal covariance hits the target:
+Propagate the covariance forward with this gain to obtain $\Sigma(T;M)$.
+The feedback $u=K(t)x$ meets the terminal constraint when the multiplier
+$M$ solves
 
 $$
 \Phi(M) := \Sigma(T; M) - \Sigma_f = 0 .
@@ -82,8 +82,9 @@ $$
 
 The solver uses a damped Newton iteration. The gap is the Euclidean norm
 of the upper triangular entries of the terminal covariance error, including
-the diagonal. The initial and target covariances must be real, symmetric
-and positive semidefinite. The equations exclude additive forcing.
+the diagonal. Supply real symmetric positive semidefinite initial and
+target matrices. The solver checks symmetry. Verify positive
+semidefiniteness separately. The equations exclude additive forcing.
 
 ## `S.steer`
 
@@ -93,9 +94,10 @@ symmetric terminal multiplier `M` it runs the backward I-GRE from `P(T) = M` to
 obtain the time-varying gains, propagates the closed-loop covariance forward,
 and solves `Sigma(T; M) = Xf` by the damped Newton core `mvst_steer_newton`.
 
-The initial covariance defaults to the mode's `X0`. The example steers a
-two-state diffusion from `Sigma(0) = I` to `Sigma(T) = 0.5 I` over one time
-unit, with a full-rank input so the target is reachable:
+For `ct` and `mjls`, the initial second moment defaults to `X0` of
+the first mode. In the following two-state example there is no diffusion,
+the input matrix is invertible, and both endpoint matrices are positive
+definite.
 
 ```matlab
 S = mvst.System.ct([-1 0;0 -1], eye(2), 'X0', eye(2));
@@ -124,11 +126,10 @@ object, shape depending on class), `res.res` (final gap norm), `res.iters`, and
 
 ## Worked case study: an anisotropic target and the covariance trajectory
 
-The isotropic example above hides the interesting behavior, because the two
-axes move together. This case study steers a non-normal, weakly damped diffusion
-to an **anisotropic, correlated** target and inspects the whole covariance path.
-The target has off-diagonal correlation and eigenvalues `0.19` and `0.51`, so
-the two principal axes must contract by different amounts.
+Here the drift is nonnormal and the input matrix is the identity.
+The target has a nonzero off-diagonal entry and eigenvalues of
+approximately 0.19 and 0.51. The two principal axes of the covariance
+ellipse therefore contract by different factors.
 
 Here we take the initial multiplier equal to `-0.5*eye(2)`.
 
@@ -158,20 +159,21 @@ whereas the Newton iteration counts each symmetric pair once.
 
 ## Other classes and hard targets
 
-`S.steer` dispatches on class: `ct`, `mjls`, `switched`, `sd` (sampled-data),
-and `poisson` are supported, with time-varying variants detected automatically
-when a drift is a function handle. Pass options through the fourth argument:
+The supported classes are `ct`, `mjls`, `switched`, `sd` (sampled-data),
+and `poisson`. Use `S.steer(Xf,T,opts)` for the method or
+`mvst_steer(sys,Xf,T,opts)` for the function. The options include
 
 - `OPTS.X0`: initial covariance (required for `switched`, `sd`, `poisson`);
 - `OPTS.M0` sets the initial Newton multiplier. The default is zero. For a
   difficult target, an initial estimate near the solution can improve convergence.
 - `OPTS.tol` (default 1e-7) and `OPTS.maxit` (default 60).
 
-The companion figure helpers `mvst_steer_ellipse` and `mvst_steer_components`
-draw the book's steering figures from a `res` struct: the first plots the
-covariance confidence ellipses at start, middle, and end, the second plots the
-individual covariance entries against time. Steering uses only base MATLAB (no
-SDP backend).
+The plotting helpers take arrays from the result `r`. For a two-state
+system, `mvst_steer_ellipse(r.Sigma,X0,Xf,ttl,fname)` plots the initial,
+intermediate, and target covariance ellipses. Use
+`mvst_steer_components(r.t,r.Sigma,ttl,fname)` to plot the entries
+against time. Here `ttl` is the title and `fname` the output file.
+The steering solver requires only base MATLAB.
 
 For switched systems, the modes occur in the specified order, cyclically,
 with the same dwell-time `Td`. The solver restarts both integrations at
@@ -182,7 +184,8 @@ $$
 $$
 
 There is no reset at the terminal time. For Markov jump systems, the
-initial covariance of mode $i$ is weighted by its probability `pi0(i)`.
+solver uses a common initial second moment `X0` and initializes block
+$i$ to `pi0(i)*X0`.
 The terminal constraint applies to the sum over all modes. For Poisson
 jumps, each channel contributes its rate times the difference between
 the covariance after and before the jump.

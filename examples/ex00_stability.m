@@ -1,22 +1,9 @@
-%% EX00_STABILITY  Stability tests for the four running system classes.
-%  Chapter "Stability Analysis".  The stability of each system is now CERTIFIED
-%  through the generic matrix sum-of-squares analysis programs (MVST_STAB_SOS for
-%  the single-certificate impulsive systems, MVST_STAB_SOS_MODES for the
-%  product-cone / mode-indexed ones), and every CRITICAL PARAMETER is found by
-%  BISECTION ON THE SOS FEASIBILITY.  The plotted curves remain exact spectral
-%  values of the impulsive Lyapunov operator, computed from the REDUCED matrix
-%  representations on the symmetric subspace (mvst_liftsym/mvst_svecbasis); the
-%  exact spectral crossing is the CROSS-CHECK of the SOS critical value (they
-%  must agree to ~1e-2 relative):
-%    (a) MJLS with diffusion: coupled lifted generator abscissa, cross-checked
-%        by the product-cone SOS certificate (feasible iff abscissa < 0);
-%    (b) GBM + Poissonian jumps: exact abscissa versus the jump rate lambda;
-%        critical rate lambda* by SOS bisection (arbitrary dwell-time);
-%    (c) sampled-data: exact monodromy radius versus the sampling period;
-%        maximum stable period Tbar* by SOS bisection (periodic dwell-time),
-%        plus a ranged-dwell certificate of an admissible interval;
-%    (d) switched system: exact monodromy radius over one switching cycle;
-%        sufficient dwell-time by mode-indexed SOS bisection.
+%% EX00_STABILITY  Stability tests for four system classes.
+%  Compare spectral calculations with polynomial certificates for a
+%  Markov jump system, Poisson resets and periodic sampling. For the
+%  switched system, compare a sufficient minimum dwell-time with the
+%  stability threshold of one periodic sequence. The last successful
+%  SOS trial depends on the degree and the numerical tolerance.
 here = fileparts(mfilename('fullpath'));
 root = fullfile(here,'..');
 % requires mvst_setup (library and solvers on the path)
@@ -95,12 +82,9 @@ sfeasPoi = @(lam) mvst_stab_sos( ...
     struct('A0',A,'Ac',C1,'Jf',J1,'lamf',lam), struct('type','arbitrary')).slack;
 lamHi = 4.0;                                            % bracket the true crossing
 lamCrit = sos_bisect(sfeasPoi, 0, lamHi, 'feaslo');     % last feasible lambda
-% exact abscissa crossing (analytic bisection over the same bracket; the
-% crossing lies beyond the plotted [0,2.5] window, so the on-grid crossing is
-% empty, hence the wider bracket here)
-lamgrid = linspace(0, lamHi, 401);
-lamCritExact = crossing(lamgrid, arrayfun(@(l)max(real(eig(L0+l*LJ))), lamgrid), 0);
-fprintf('Stability (Poisson): abscissa %.4f at lambda %.2f, critical rate %.4f (SOS), %.4f (exact), rel. dev. %.2e\n', ...
+% The rate shifts the lifted generator by a scalar multiple of the identity.
+lamCritExact = fzero(@(l) max(real(eig(L0+l*LJ))),[0 lamHi]);
+fprintf('Stability (Poisson): abscissa %.4f at lambda %.2f, critical rate %.4f (SOS), %.4f (spectral), rel. dev. %.2e\n', ...
     absPoi, lamNom, lamCrit, lamCritExact, abs(lamCrit-lamCritExact)/lamCritExact);
 assert(abs(lamCrit-lamCritExact)/lamCritExact < 1e-2, ...
     'SOS critical Poisson rate disagrees with the exact abscissa crossing beyond 1e-2 relative');
@@ -118,14 +102,17 @@ Tbars = linspace(0.05, 2.0, 120); rsd = zeros(size(Tbars));   % exact radius cur
 for k = 1:numel(Tbars)
     rsd(k) = max(abs(eig(Jlift*expm(Tbars(k)*Lsd))));
 end
-% maximum stable sampling period Tbar* by BISECTION ON THE SOS FEASIBILITY:
+% Estimate the critical sampling period by SOS bisection.
 % augmented flow Ab0 is .A0, the Brownian channel Abl is .Ac, the sampling map
 % Jb is the scheduled jump .J (dwell type 'periodic', degree-4 certificate).
 sfeasSd = @(Tb) mvst_stab_sos( ...
     struct('A0',Ab0,'Ac',Abl,'J',Jb), struct('type','periodic','Tbar',Tb,'deg',4)).slack;
 TbarCrit = sos_bisect(sfeasSd, 0.05, 2.0, 'feaslo');    % last feasible period
-TbarCritExact = crossing(Tbars, rsd, 1);                % exact radius crossing
-fprintf('Stability (sampled-data): nominal Tbar %.2f, critical period %.4f (SOS), %.4f (exact), rel. dev. %.2e\n', ...
+radius = @(T) max(abs(eig(Jlift*expm(T*Lsd))));
+TbarCritExact = fzero(@(T) radius(T)-1,[Tbars(1) Tbars(end)]);
+fprintf('Rounded period %.3f gives radius %.7f. Stability requires radius < 1.\n', ...
+    round(TbarCrit,3), radius(round(TbarCrit,3)));
+fprintf('Stability (sampled-data): nominal Tbar %.2f, critical period %.4f (SOS), %.4f (spectral), rel. dev. %.2e\n', ...
     TbarNom, TbarCrit, TbarCritExact, abs(TbarCrit-TbarCritExact)/TbarCritExact);
 assert(abs(TbarCrit-TbarCritExact)/TbarCritExact < 1e-2, ...
     'SOS max sampling period disagrees with the exact monodromy crossing beyond 1e-2 relative');
@@ -254,16 +241,4 @@ for i = 1:M
     end
 end
 rad = max(abs(eig(G)));
-end
-
-% ========================================================================
-function xc = crossing(x, y, level)
-%CROSSING  Last downward crossing of Y through LEVEL (linear interpolation).
-xc = NaN;
-for k = numel(x)-1:-1:1
-    if (y(k) - level)*(y(k+1) - level) <= 0
-        xc = x(k) + (level - y(k))*(x(k+1) - x(k))/(y(k+1) - y(k));
-        return
-    end
-end
 end

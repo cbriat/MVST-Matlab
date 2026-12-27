@@ -2,11 +2,9 @@
 
 [Manual index](index.md) | Prev: [Games](08-games.md) | Next: [Positive systems](10-positive-systems.md)
 
-This chapter covers dissipative state-feedback synthesis (`mvst_dissyn_sos`,
-method `S.dissyn`) and its output-feedback sibling (`mvst_dof_sos`). It
-corresponds to the book chapter **Dissipativity-Based Synthesis** of the
-companion monograph. The section below states the synthesis problem in full so
-the chapter is self-contained.
+This chapter presents dissipative state-feedback synthesis with
+`mvst_dissyn_sos` (method `S.dissyn`) and a separate dynamic
+output-feedback calculation with `mvst_dof_sos` for a scalar plant.
 
 ## Mathematical setting
 
@@ -79,17 +77,18 @@ dwell-time synthesis possible. Four regimes are assembled:
 - **range**: inter-jump time in `[Tmin, Tmax]`, flow LMI on `[0, Tmax]` plus a
   jump LMI parametrized over the range.
 
-**Standing assumptions:** `(A, B_u)` stabilizable; the port weight is
-convexifiable (`Pi_1 <= 0`), which holds for the `L2`-gain and passivity
-supplies; `W(tau) > 0` throughout.
+**Assumptions.** The change of variables requires $W(\tau)\succ0$
+and a nonpositive output weight $\Pi_1\preceq0$.
+Stabilizability of the drift pair $(A,B_u)$ alone does not ensure
+feasibility in the presence of diffusion or resets.
 
 ## `S.dissyn`: dissipative state feedback
 
-`S.dissyn(supply, dwell, mode)` searches (SOSTOOLS + SeDuMi) for a
-state-feedback gain `K(tau)` (and a jump gain `K_J`) rendering the closed loop
-dissipative with respect to `supply` over the dwell-time regime given by `dwell`, using exactly
-the `W = S^{-1}`, `Y = K W` convexification above. `mode` is `'gamma'` (optimize
-the gain level by bisection) or `'feas'` (test a fixed supply numerically).
+The call `S.dissyn(supply, dwell, mode)` searches for a flow gain
+and, where applicable, a jump gain for the prescribed supply and
+dwell-time condition. It uses SOSTOOLS and a compatible solver with
+$W=S^{-1}$ and $Y=KW$. Use `'gamma'` for bisection and `'feas'`
+for a numerical test at a fixed supply.
 
 By default the routine estimates the `L2` gain under the arbitrary
 dwell-time condition. In this example the infimum is zero and
@@ -114,11 +113,14 @@ The fields `Bwc` and `Dwc` specify the same disturbance diffusion.
 If both are nonempty, they must agree. The routine pairs `Ac`, `Bc`
 and `Bwc` by Brownian channel and fills missing channels with zeros.
 
-Check `res.feas` before using the result. If it is true,
-`res.gamma` and `res.gammastar` give the accepted level.
-The flow gain is `res.K` and the jump gain is `res.KJ`, which is empty
-when there is no scheduled jump. The functions `res.W` and `res.S`
-give the inverse storage matrix and the storage matrix, respectively.
+Check `res.feas` before using the result. For a successful L2-gain
+test, `res.gamma` and `res.gammastar` give the accepted trial level.
+The flow gain is `res.K(tau)`. For a range dwell-time, evaluate
+`res.KJ(theta)` at the actual inter-jump time. In the other cases
+`res.KJ` is a matrix, or empty when no jump condition is used.
+The functions `res.W` and `res.S` give the inverse storage matrix
+and the storage matrix. For a minimum dwell-time their arguments
+and that of `res.K` are capped at `dwell.Tbar`.
 
 When a trial fails in fixed-level mode, or no upper trial passes in
 search mode, `res.feas` is false. Both level fields are `NaN` and
@@ -164,8 +166,10 @@ status. Setting `validate` to false disables the four checks above.
 The solver status, decision variables and slack are still checked.
 
 Use `'gamma'` only with `'l2gain'`. The fixed-supply test
-`'feas'` also accepts `'passivity'` and `'qsr'`. For the latter,
-the output weight `Q` must be negative semidefinite.
+`'feas'` also accepts `'passivity'` and `'qsr'`. For passivity,
+the same indices apply to both active ports. Specify a nonnegative
+output index `rho`. For `'qsr'` the output weights `Q` and, when
+applicable, `Qk` must be negative semidefinite.
 
 ## Worked case study: synthesize, inspect the gate, close the loop, re-analyze
 
@@ -217,14 +221,13 @@ comes with a large feedback gain.
 
 ## `mvst_dof_sos`: dynamic output feedback
 
-`mvst_dof_sos(sys, dwell, opts)` is the output-feedback counterpart. It belongs
-to the dynamic output-feedback development (treated separately from the
-state-feedback chapter above), and synthesizes a timer-dependent dynamic
-output-feedback controller reconstructed as `(A_c, B_c, C_c, D_c)`. Its signature
-is deliberately shorter than the other SOS routines (no separate supply / cost
-argument, no mode selector): the program is a fixed convex bracket in the timer,
-solved without any inverse of the certificate. The example uses the scalar
-timer-dependent plant of the output-feedback example under a periodic dwell-time:
+The call `mvst_dof_sos(sys, dwell, opts)` searches for a dynamic
+output-feedback controller for a scalar plant with one multiplicative
+noise channel and a reset. Its drift is $a_0+a_1\tau$ and `sys.mu`
+fixes the parameter of the matrix inequality. The sum-of-squares
+program imposes a sufficient stability condition on the timer
+interval without inverting the polynomial matrices. It takes no
+supply argument. The example uses a periodic reset.
 
 ```matlab
 sys.a0 = 1.0; sys.a1 = 0.4; sys.sig = 0.5; sys.mu = 0.5;
@@ -238,11 +241,22 @@ fprintf('periodic DOF solved=%d  max lam(M)=%+.3e  min lam(Om)=%+.3e\n', ...
 periodic DOF solved=1  max lam(M)=-3.416e-01  min lam(Om)=+5.925e-01
 ```
 
-`out.feas` is the feasibility flag; `out.maxM` (the maximum eigenvalue of the
-flow bracket, negative here) and `out.minOm` (the minimum eigenvalue of the
-coupling block, positive here) are the two certificate margins verified over the
-whole dwell-time interval, and `out.K` carries the reconstructed controller
-`(A_c, B_c, C_c, D_c)` and jump gains. The `dwell` struct extends to `'minimum'`
-and `'range'`.
+The program imposes the inequalities over the entire interval.
+The values `out.maxM` and `out.minOm` give the largest eigenvalue of
+the flow matrix and the smallest eigenvalue of the coupling matrix
+over a grid of 150 points, respectively. Check `out.feas` before
+using the controller. It accounts for the solver status, the
+availability of a numerical solution and the signs of these two
+quantities on the grid. This grid omits the reset and the frozen flow.
+The functions `out.Xf`, `out.Yf` and `out.Mf` evaluate the polynomials
+on the active timer interval.
+
+For periodic sampling and minimum dwell-time, use `dwell.T` and
+the jump coefficients `AcJ`, `BcJ`, `CcJ` and `DcJ` of `out.K`.
+In the latter case the drift and controller freeze at `dwell.T`.
+For range dwell-time, specify `dwell.Tmin` and `dwell.Tmax`.
+Evaluate `out.K.AcJfun(tau)` and `out.K.CcJfun(tau)` at the
+elapsed time of the reset. The fields `AcJ` and `CcJ` are then
+empty. The coefficients `BcJ` and `DcJ` remain constant.
 
 Both routines require SOSTOOLS and an SDP backend.

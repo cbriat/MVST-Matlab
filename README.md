@@ -1,44 +1,39 @@
-# Matrix-Valued Systems Toolbox (MVST): companion solver library
+# Matrix-Valued Systems Toolbox (MVST)
 
-The Matrix-Valued Systems Toolbox (MVST) is the companion MATLAB toolbox for the monograph **_Linear Hermitian
-Matrix-Valued Dynamical Systems_** by Corentin Briat. It is a reusable solver
-library for the analysis and synthesis of linear matrix-valued (impulsive and
-stochastic) dynamical systems, with routines for the following problems.
+**MATLAB | Version 1.0.0-rc2 | Corentin Briat**
 
-- **stability and stabilization** (exact mean-square analysis, state-feedback
-  synthesis, dwell-time-constrained design),
-- **linear-cost optimal control** over the three horizons (finite, infinite,
-  long-term average),
-- **finite-time optimal steering** of the state covariance,
-- **dissipativity** (supply rates, KYP, L2 gain) and **dissipativity-based
-  synthesis**,
-- **zero-sum differential games** (H-infinity level),
-- **further performance measures** (H2, energy-to-peak, peak-to-peak),
-- **linear positive systems** (copositive-LP analysis and synthesis),
-- **higher-order systems**.
+MVST provides numerical methods for the analysis and control of linear
+matrix-valued dynamical systems. It covers continuous-time and discrete-time
+systems, diffusions, Markov jump systems, impulsive and sampled-data systems,
+switched systems and linear positive systems. The available methods depend
+on the system class.
 
-- **routed H-infinity norm and passivity** (`S.hinfnorm()`, `S.passivity()`):
-  result structures with certificates and indices, imaginary-axis
-  Hamiltonian tests for CT and DT LTI systems, the DT and DT-MJLS classes, a
-  converged (adaptive) sampled-data gain, and the book's single input-strict
-  passivity index convention (supply `He(w'z) - nu|w|^2`),
-- **no SDP solver required for the SOS engines**: `mvst.Options('solver','nosdp')`
-  solves the SOS programs through SOSNOSDP (see Requirements; only the legacy
-  `opts.engine = 'yalmip'` paths still need an SDP solver).
+- Stability analysis and state-feedback stabilization, including dwell-time conditions
+- Finite-horizon, infinite-horizon and average-cost optimal control
+- Finite-time steering of second moments
+- Dissipativity, passivity, induced gains and dissipative synthesis
+- Zero-sum games and further performance measures
+- Copositive linear programs and higher-order moment calculations
 
-The system classes handled are the continuous-time diffusion, the Markov-jump
-linear system (MJLS), the sampled-data / impulsive system, the Poissonian-jump
-diffusion, and the dwell-time switched system.
+Start with the [installation instructions](#quick-start) or the
+[user manual](docs/manual/index.md) ([PDF](docs/latex/mvst_manual.pdf)).
+The main interface is `mvst.System`. The [API reference](docs/manual/13-api-reference.md)
+also lists functions that can be called directly. Use `mvst.version` to
+identify the installed version.
 
-The main interface is the `+mvst` package (`mvst.System`,
-`mvst.Options`, `mvst.solvercheck`); every legacy engine remains available as a
-`mvst_*` function in `lib/`.
+## Scope and numerical interpretation
 
-## Scope of the current release candidate
-
-The stability test for switched systems uses a prescribed periodic sequence.
+The spectral test in `mvst_stability` for switched systems uses a prescribed periodic sequence.
 For a minimum dwell-time, use `mvst_stab_sos_modes` with `type` set to
-`switched`. An infeasible polynomial test does not prove instability.
+`switched`. Failure to obtain a polynomial certificate does not prove instability.
+In particular, `feas = false` can result from numerical difficulties.
+Inspect the solver status and the checks reported by the routine.
+
+In the sampling examples, the critical period is the period at which
+the spectral radius reaches one. Stability requires a spectral radius
+strictly below one. Rounding the estimated period to three decimals can
+give an unstable system. In particular, neither 1.361 nor 0.647 is an
+admissible period for its respective example.
 
 For constant continuous-time games, `mvst_game_gamma` checks the
 algebraic Riccati equation and stability. For sampled-data games, supply
@@ -77,10 +72,20 @@ controller. The timer checks are numerical and use a finite grid.
 The fields `Bwc` and `Dwc` specify the same disturbance diffusion
 and must agree if both are supplied.
 
-## Documentation
+## Changes for users of the first release candidate
 
-The [user manual](docs/manual/index.md) contains worked examples. A PDF of
-the same manual is at [`docs/latex/mvst_manual.pdf`](docs/latex/mvst_manual.pdf).
+- For discrete Markov optimal control, supply the row-stochastic
+  transition matrix `P`. The generator `Pi` applies to continuous time.
+  With `mvst_oc_sos_modes`, `cost.riccati` requires the optional
+  continuous-time benchmark. Otherwise its value is `NaN`.
+- For scheduled and Poisson resets in `mvst_game_sos`, evaluate
+  `KJfun(tau)` and `Kffun(tau)` when the gains vary with elapsed time.
+  In discrete time `Kw` is empty.
+- With range dwell-time, the dynamic output-feedback routine
+  `mvst_dof_sos` returns `K.AcJfun(tau)` and `K.CcJfun(tau)`.
+  The corresponding matrix fields are empty.
+- For the state-constrained problem in `mvst_pos_oc`, `p(0)` is the
+  initial costate, `p(T)` is the terminal weight and `u = -Kc(t)*x`.
 
 ## Quick start
 
@@ -91,12 +96,10 @@ command once per session to add the toolbox and check the available solvers.
 mvst_setup
 ```
 
-The example below uses base MATLAB. Before using SeDuMi for the first time, run `install_sedumi` in `thirdparty/sedumi/`
-and return to the toolbox folder. A compiler is required if MATLAB
-binaries for the current platform are absent.
+The example below uses base MATLAB. For the SOS examples, see [compiling the bundled solvers](#bundled-third-party-solvers).
 
 `mvst_setup` accepts `'examples', true` to also add `examples/`, and
-`'quiet', true` to skip the doctor report. The toolbox version is available as
+`'quiet', true` to skip the solver report. The toolbox version is available as
 `mvst.version`.
 
 Then build a continuous-time system and compute its L2 gain and stability:
@@ -112,19 +115,17 @@ fprintf('L2 gain = %.4f, stable = %d\n', g, ok);   % -> L2 gain = 1.0000, stable
 
 h = S.hinfnorm();           % uniform struct: gamma, certificate, class, method, diagnostics
 P = mvst.System.ct([0 1;-1 -1], zeros(2,0), 'Bw', [0;1], 'C', [1 0], 'Dw', 0.5);
-p = P.passivity();          % exact test: p.passive, p.nu_isp, p.rho_osp, p.method
+p = P.passivity();          % inspect p.method, p.passive, p.nu_isp and p.rho_osp
 ```
 
 The main analysis and synthesis routines are exposed as one-line methods of
 `mvst.System` (`l2gain`, `steer`, `gamegamma`, `ocfinite`, `ocinfinite`,
 `ocaverage`, `stability`, `stabilize`, `dissyn`, `pos`, `perf`, `hinfnorm`,
-`passivity`, `kyp`, `dissipativity`), each delegating to the matching backend
-of the resolved system class; every `opts` argument takes a plain struct or an
-`mvst.Options`. `S.dissipativity(supply)` takes `'l2gain'`, `'passivity'` or the
+`passivity`, `kyp`, `dissipativity`), with the choice of method depending on the system class. `S.dissipativity(supply)` takes `'l2gain'`, `'passivity'` or the
 quadratic supply `struct('type','qsr','Q',Q,'S',S,'R',R)`, meaning
 `[z;w]'*[Q S;S' R]*[z;w]`. The remaining engines (the SOS programs `mvst_*_sos`, the game variants,
 dwell-time and positive-systems backends, ...) are called directly as `mvst_*`
-functions; `Contents.m` (`help` on the toolbox folder) lists all of them.
+functions. See [Contents.m](Contents.m) for a list of the main routines.
 
 ## Requirements
 
@@ -193,12 +194,25 @@ and licenses are in [`THIRD-PARTY.md`](THIRD-PARTY.md) and
 MEX files: run `install_sdpt3` once (from `thirdparty/sdpt3/`) before selecting it.
 SeDuMi requires platform-specific MEX files. Run `install_sedumi` once in
 `thirdparty/sedumi/` before using SeDuMi. Git excludes these binaries.
+Use a C compiler supported by MATLAB. From the toolbox directory, run the
+installation commands for the solvers you intend to use.
+
+```matlab
+cd thirdparty/sedumi
+install_sedumi
+cd ../sdpt3
+install_sdpt3
+cd ../..
+mvst_setup('examples',true)
+```
+
+Check the `solves` column before running an example that requires an SDP solver.
 `mvst.solvercheck` prints this hint when a solver is found but does not solve.
 
 YALMIP is not bundled. If you use it (legacy engine paths), please cite it (J. Löfberg, "YALMIP: A toolbox for modeling
 and optimization in MATLAB", CACSD 2004), as its license requests.
 
-- **Solver doctor.** Run `mvst.solvercheck` at any time to see which backends
+- **Solver checks.** Run `mvst.solvercheck` at any time to see which backends
   resolve and actually solve a trivial SDP:
 
   ```matlab
@@ -209,21 +223,20 @@ and optimization in MATLAB", CACSD 2004), as its license requests.
 
 | Path              | Contents                                                        |
 |-------------------|-----------------------------------------------------------------|
-| `+mvst/`          | Release package: `System`, `Options`, `solvercheck`.            |
+| `+mvst/`          | `System`, `Options`, `solvercheck` and `version`.            |
 | `lib/`            | Reusable engine layer, the `mvst_*` functions (Riccati, SOS, positive-systems, simulation). |
 | `bookutil/`       | Figure style, PDF export, and table helpers used by the examples. |
 | `thirdparty/`     | Bundled upstream solver snapshots (see `THIRD-PARTY.md`).       |
 | `docs/`           | User manual (Markdown and typeset PDF).                         |
-| `examples/`       | Example systems and figure scripts (one per book example).      |
+| `examples/`       | Selected examples and their plotting routines.      |
 | `tests/`          | Unit-test suites (the release battery). |
-| `mvst_setup.m`    | Path setup + solver doctor (top level).                         |
+| `mvst_setup.m`    | Path setup + solver checks (top level).                         |
 
 ## Figure output
 
-When an example script is run, vector PDFs (white background, black text, so exports are correct even in dark
-mode) are written to `figures/` under the current folder (or to the folder named
-by the environment variable `MVST_FIGDIR`, see `mvst_figdir`), and the LaTeX data
-macros the book `\input`s are written to its `data/` subfolder. The requirements for the optimization examples are listed above.
+Examples that produce figures write PDF files to `figures/` under the
+current directory. LaTeX data files go to `figures/data/`. Set the
+environment variable `MVST_FIGDIR` to choose another output directory.
 
 ## Testing
 
@@ -243,7 +256,7 @@ matlab -batch "mvst_setup('examples',true); run_all_tests"
 
 The runner discovers all `matlab.unittest` suites. A failed test gives a
 nonzero exit code. The summary lists skipped tests separately. Four
-comparisons require YALMIP. Two require reference data from the book.
+comparisons require YALMIP. Two require reference data excluded from the distribution.
 To check synthesis and single-mode imports after setup, use
 `runtests({'tdissynfailure','tsystem'})`.
 For the tests on resets and dwell-time conditions, use

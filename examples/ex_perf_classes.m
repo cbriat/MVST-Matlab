@@ -1,26 +1,9 @@
 function ex_perf_classes()
-%EX_PERF_CLASSES  Induced performance (hybrid L2 x l2-gain and trace gain)
-%  across the system classes of the monograph, for the chapter "Further
-%  Performance Measures" (Ch. 11).
-%
-%  The covariance measures (H2, energy-to-peak, peak / intensity peak-to-peak)
-%  are Gramian-characterized only for the continuous-time and the constant
-%  dwell-time impulsive / sampled-data classes (see EX_PERF).  For the
-%  multi-mode (Markov jump, switched) and the stochastic (Poissonian-jump)
-%  classes the book states INDUCED-gain conditions instead, so the performance
-%  measure available for every class is the hybrid L2 x l2-gain and its square,
-%  the TRACE GAIN of th:perf:tracegain.  This script computes both for the five
-%  classes, all through the generic dispatcher MVST_PERF:
-%     gamma  = MVST_PERF(sys,'l2').gamma          (hybrid L2 x l2-gain)
-%     tgain  = MVST_PERF(sys,'tracegain').gamma   (= gamma^2)
-%  MVST_PERF routes 'l2'/'tracegain' to the exact per-class backends of
-%  MVST_L2GAIN (Riccati / lifted-eigenvalue / shooting).  The
-%  backends are called directly with the dissipativity-example settings (horizon 1000,
-%  tolerance 1e-6), and the switched entry is the SOS minimum dwell-time bound
-%  (SeDuMi/SOSTOOLS); MVST_PERF defaults are printed as a diagnostic.  The system instances are the disturbance instances of the four
-%  dissipativity-chapter examples (Section sec:diss:examples), plus a plain
-%  continuous-time reference, so the numbers are cross-consistent with that
-%  chapter.
+%EX_PERF_CLASSES  Induced gain estimates and their squares for five systems.
+%  Four examples use a finite horizon. For the switched system, compare
+%  a polynomial upper bound with the estimates for the individual modes.
+%  The default MVST_PERF calls are printed separately for comparison.
+%  See also EX_DISS_MJLS, EX_DISS_SW, EX_DISS_SD, EX_DISS_POISSON.
 %
 %  Produces perf_classes.pdf: a grouped bar chart of the L2-gain and the trace
 %  gain per class, and writes the values as data macros to
@@ -32,11 +15,6 @@ gc = mvst_gemcolors(); mvst_latexdefaults();
 figdir = mvst_figdir();
 
 % ---- the five class instances (disturbance instances) -------------------
-% Canonical performance variants of the Ch08 dissipativity examples: canonical
-% triple Bw = [1;0], C = [1 0], Dw = 0.5, and the w-actuated diffusion channel
-% D_{w,1} = 0.1[1;0] throughout (plus, for the Markov-jump instance, the
-% state-multiplicative channel 0.2 I2 per mode).  All gains route through
-% mvst_perf -> mvst_l2gain -> the exact backends, so they equal the Ch08 values.
 Dwcm  = 0.1*[1;0];
 mjAc  = zeros(2,2,1,2); mjAc(:,:,1,1) = 0.2*eye(2); mjAc(:,:,1,2) = 0.2*eye(2);
 % continuous-time reference (single stable mode).  NOTE: the CT reference drift
@@ -79,15 +57,15 @@ sysm  = struct('A0',sw.A0,'Bw',sw.Bw,'C',sw.C,'Dw',sw.Dw,'Dwc',Dwcm);
 gam(3) = mvst_diss_sos_modes(sysm, struct('type','l2gain'), ...
             struct('type','switched','Tbar',sw.Td,'deg',4), 'gamma').gamma;   % SOS MDT upper bound
 gSwLo  = max(mvst_l2gain_ct_poisson(sw.A0(:,:,1),sw.Bw,sw.C(:,:,1),sw.Dw,{zeros(2)},{Dwcm},{},[],{},Hz,rt), ...
-             mvst_l2gain_ct_poisson(sw.A0(:,:,2),sw.Bw,sw.C(:,:,2),sw.Dw,{zeros(2)},{Dwcm},{},[],{},Hz,rt)); % worst-mode lower bound
+             mvst_l2gain_ct_poisson(sw.A0(:,:,2),sw.Bw,sw.C(:,:,2),sw.Dw,{zeros(2)},{Dwcm},{},[],{},Hz,rt)); % largest individual estimate
 gam(4) = mvst_l2gain_sd_hybrid(sd.A, sd.Bw, sd.C, sd.Tbar, ceil(Hz/sd.Tbar), {}, {Dwcm}, rt);
 gam(5) = mvst_l2gain_ct_poisson(po.A,po.Bw,po.C,po.Dw,{po.Ac},{po.Dwc},{po.Jf}, ...
             po.lamf,{po.Bdf},Hz,rt);
 tg  = gam.^2;                       % th:perf:tracegain: trace gain = L2-gain^2
 for k = 1:numel(syss)
-    fprintf('%-13s  L2-gain = %.6f   trace gain = %.6f\n', names{k}, gam(k), tg(k));
+    fprintf('%-13s  L2 estimate %.6f   squared estimate %.6f\n', names{k}, gam(k), tg(k));
 end
-fprintf('switched: worst-mode lower bound %.6f, SOS upper bound %.6f\n', gSwLo, gam(3));
+fprintf('switched: largest individual estimate %.6f, SOS upper bound %.6f\n', gSwLo, gam(3));
 % diagnostic: the dispatched defaults (former values of this script)
 for k = [1 2 4 5]
     fprintf('  [diagnostic] mvst_perf default %-13s = %.6f\n', names{k}, mvst_perf(syss{k},'l2').gamma);

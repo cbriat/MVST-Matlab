@@ -1,7 +1,9 @@
 function ex_stabz_sd()
 %EX_STABZ_SD  Periodic state feedback for a stochastic plant.
 % dx = (A*x+B*u) dt + (Ac*x+B1*u) dW. The input u = K*x(t_k) is held
-% on [t_k,t_{k+1}). Compute K by continuous-time synthesis and check
+% on [t_k,t_{k+1}). The input is zero until the first sample at Tbar.
+% The paths start at [1;-1]. The separate trace calculation starts
+% from the second moment eye(2). Use continuous-time synthesis and check
 % the augmented second-moment monodromy at the specified period.
 mvst_latexdefaults(); gc = mvst_gemcolors();
 figdir = mvst_figdir();

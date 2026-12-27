@@ -3,12 +3,12 @@ classdef System
 %   S = MVST.SYSTEM.CT(A,B,...) and the sibling static factories build an
 %   immutable object that carries ONE model in the thin OC/Riccati convention
 %   (MVST_MODE / MVST_SYSTEM) and bridges, on demand, to the rich SOS-layer
-%   convention (MVST_TORICH).  Every analysis and synthesis routine of the
-%   companion library is exposed as a method that delegates to the existing
-%   engine through THIN or RICH, so the legacy solvers keep working unchanged.
+%   convention (MVST_TORICH).  The methods listed below call the corresponding
+%   solvers. Other routines, including the polynomial synthesis programs,
+%   are available directly in lib/.
 %
 %   The object is built through a STATIC FACTORY (the constructor is private),
-%   one per system class of the book:
+%   with the following choices:
 %       MVST.SYSTEM.CT         continuous-time diffusion
 %       MVST.SYSTEM.MJLS       Markov-jump linear system (CT generator)
 %       MVST.SYSTEM.SAMPLED    sampled-data (zero-order hold) system
@@ -32,7 +32,7 @@ classdef System
 %             consumes (byte-compatible: MVST_TORICH(obj.thin()) round-trips).
 %     rich()  the SOS-layer struct, obtained by MVST_TORICH on the thin form.
 %
-%   ANALYSIS / SYNTHESIS SUGAR (one-line delegations)
+%   ANALYSIS AND SYNTHESIS METHODS
 %     l2gain, hinfnorm, passivity, kyp, dissipativity, steer,
 %     gamegamma, ocfinite, ocinfinite, ocaverage, stability, stabilize, dissyn,
 %     pos, perf.  Every OPTS argument accepts a plain struct or an MVST.OPTIONS.
@@ -302,7 +302,7 @@ classdef System
         end
 
         function obj = impulsive(A, B, J, opts)
-            %IMPULSIVE  Impulsive system: the book's most general single-mode class.
+            %IMPULSIVE  Impulsive system: a single mode with scheduled resets.
             %   S = MVST.SYSTEM.IMPULSIVE(A,B,J) builds a single-mode CT flow
             %   with a scheduled (dwell-time) jump / reset map J attached as the
             %   .J field the SOS layer reads.  Beyond MVST.SYSTEM.CT this factory
@@ -777,9 +777,9 @@ classdef System
         function res = passivity(obj, opts)
             %PASSIVITY  Passivity test with ISP/OSP indices, via MVST_PASSIVITY.
             %   RES = PASSIVITY(OBJ) returns struct(passive, nu_isp, rho_osp,
-            %   certificate, method, class, diagnostics); the CT LTI default is the
-            %   exact Hamiltonian test, other classes route to the SOS engines.
-            %   The index convention is the book's (supply He(w'z) - nu|w|^2).
+            %   certificate, method, class, diagnostics). Check the returned
+            %   method. A frequency grid alone cannot establish passivity.
+            %   The supply for the input index is He(w'z) - nu*||w||^2.
             %   Needs a square port (size(C,1) == size(Bw,2)).
             %
             %   Example:
@@ -802,7 +802,7 @@ classdef System
             %   the sampling period, OPTS.J to the reset); OPTS.supply, .gamma, .M
             %   are those of MVST_KYP.  Stochastic or multi-mode classes (noise
             %   channels, MJLS, switched, Poisson) are refused with
-            %   'mvst:System:kyp' since the KYP lemma of the book is stated for
+            %   'mvst:System:kyp' since this method applies to
             %   the deterministic operator.
             %
             %   Example:
@@ -849,7 +849,7 @@ classdef System
             %   .gamma, .nu, .rho), or the QSR CONTRACT
             %       struct('type','qsr','Q',Q,'S',S,'R',R)
             %   meaning the quadratic supply [z;w]'*[Q S;S' R]*[z;w] with
-            %   z = C x + Dw w (book sign convention: l2gain is Q=-I, S=0,
+            %   z = C x + Dw w (sign convention: l2gain is Q=-I, S=0,
             %   R=gamma^2 I; passivity is Q=-rho I, S=I, R=-nu I).  The shapes
             %   Q (p x p symmetric), S (p x m), R (m x m symmetric) are validated
             %   here, error 'mvst:System:supply'.  DWELL (struct) defaults to the
