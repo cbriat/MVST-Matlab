@@ -262,9 +262,11 @@ To check synthesis and single-mode imports after setup, use
 For the tests on resets and dwell-time conditions, use
 `runtests('tstabilityresets')` after setup.
 
-## License
+## License and credits
 
-MIT (see [`LICENSE`](LICENSE)). The bundled solvers in `thirdparty/` carry
+<a href="https://github.com/cbriat"><img src="https://raw.githubusercontent.com/cbriat/cbriat/HEAD/logos/svg/t1e-seal-indigo.svg" width="64" height="64" align="right" alt="CB seal"></a>
+
+MIT (see [`LICENSE`](LICENSE)). Copyright (c) 2026 Corentin Briat. The bundled solvers in `thirdparty/` carry
 their own licenses (SOSTOOLS GPLv3, SeDuMi GPLv2, SDPT3
 GPLv2, sosnosdp MIT); the distribution is an aggregate of separately licensed
 components, listed in [`THIRD-PARTY.md`](THIRD-PARTY.md).
